@@ -1,7 +1,7 @@
 /* 근무 인수인계 웹앱: 입력 폼, 카톡용 글 만들기, 달력, 소비기한, 사진, 설정 */
 (function () {
   const KEY = 'handover-v1';
-  const APP_VERSION = '2026.10.29-3';
+  const APP_VERSION = '2026.12.01-1';
   const COINS = [{ v: 500, n: 50 }, { v: 500, n: 40 }, { v: 100, n: 50 }, { v: 50, n: 50 }, { v: 10, n: 50 }];
   const GIFT = [{ v: 50000, t: '5만원권' }, { v: 10000, t: '1만원권' }, { v: 5000, t: '5천원권' }];
   const LISTS = [
@@ -14,7 +14,7 @@
   const SECTIONS = [
     ['notices', '점장님 전달 사항'], ['tasks', '오늘 할 일'], ['coins', '동전'], ['gift', '문화상품권 재고'], ['giftSold', '문화상품권 판매'],
     ['cig', '담배 보루 판매'], ['bags', '종량제 봉투 판매'], ['stickers', '폐기물 스티커 판매'], ['transfer', '계좌이체'], ['refund', '부분환불'],
-    ['note', '특이사항'], ['next', '다음 근무자에게'], ['compare', '지난 근무와 비교'], ['expiry', '소비기한 탭'], ['photos', '사진']
+    ['note', '특이사항'], ['next', '다음 근무자에게'], ['compare', '지난 근무와 비교'], ['expiry', '소비기한 탭'], ['photos', '사진'], ['repPick', '보고 항목 체크박스'], ['preview', '보낼 글 미리보기']
   ];
   function defCfg() { return { hide: {}, bags: BAGS.slice(), stickers: STICKERS.slice(), custom: [] }; }
 
@@ -159,6 +159,39 @@
     STICKERS = c.stickers;
   }
   function on(id) { return !(S.cfg && S.cfg.hide && S.cfg.hide[id]); }
+  /* 보고 글에 넣을지: 기본은 넣고, 물류는 기본으로 빼요 */
+  const REP_OFF_DEFAULT = { cold: true };
+  function rep(id) {
+    const m = S.cfg && S.cfg.rep;
+    if (m && typeof m[id] === 'boolean') return m[id];
+    return !REP_OFF_DEFAULT[id];
+  }
+  function inRep(id) { return on(id) && rep(id); }
+  function repItems() {
+    const base = [['coins', '동전'], ['gift', '상품권 재고'], ['giftSold', '상품권 판매'], ['cig', '담배'], ['bags', '종량제 봉투'], ['stickers', '폐기물 스티커'], ['transfer', '계좌이체'], ['refund', '부분환불']];
+    const out = base.filter(function (x) { return on(x[0]); });
+    S.cfg.custom.forEach(function (c, j) { out.push(['cu:' + cuId(c, j), c.t]); });
+    if (on('tasks')) out.push(['cold', '저온 물류']);
+    if (on('note')) out.push(['note', '특이사항']);
+    return out;
+  }
+  function repChecks(pre) {
+    return '<div class="repgrid">' + repItems().map(function (x) {
+      return '<label class="chk"><input type="checkbox" data-rep="' + esc(x[0]) + '"' + (rep(x[0]) ? ' checked' : '') + ' aria-label="보고 글에 ' + esc(x[1]) + ' 넣기"> ' + esc(x[1]) + '</label>';
+    }).join('') + '</div>';
+  }
+  function renderRepChips() {
+    const wrap = document.getElementById('repBox'), box = document.getElementById('repChips');
+    if (wrap) wrap.hidden = !on('repPick');
+    if (box) box.innerHTML = repChecks();
+    const pv = document.getElementById('preview'), ph = document.getElementById('previewHead');
+    if (pv) pv.hidden = !on('preview');
+    if (ph) ph.hidden = !on('preview') && !on('repPick');
+  }
+  function setRep(id, v) {
+    if (!S.cfg.rep || typeof S.cfg.rep !== 'object') S.cfg.rep = {};
+    S.cfg.rep[id] = v;
+  }
   function setT(id, t) { const e = document.getElementById(id); if (e) e.textContent = t; }
   function cuId(c, j) { return c.id || ('c' + j); }
   function cuArr(c, j) {
@@ -306,33 +339,33 @@
   function text() {
     let o = ['점장님! 근무교대 했습니다!'];
     const none = function (t) { if (S.showEmpty) o.push('', '<' + t + '>', '없음'); };
-    if (on('coins')) {
+    if (inRep('coins')) {
       o.push('', '<동전>');
       COINS.forEach(function (c, i) { o.push('(' + c.v + '×' + c.n + ') - ' + S.coins[i] + '개'); });
     }
-    if (on('gift')) {
+    if (inRep('gift')) {
       o.push('', '<문화상품권 재고>');
       GIFT.forEach(function (g, i) { o.push(g.t + ' - ' + S.gift[i] + '장'); });
     }
-    if (on('giftSold')) {
+    if (inRep('giftSold')) {
       const sold = GIFT.map(function (g, i) { return S.giftSold[i] > 0 ? g.t + ' - ' + S.giftSold[i] + '장' : null; }).filter(Boolean);
       if (sold.length) { o.push('', '<문화상품권 판매>'); o = o.concat(sold); }
       else none('문화상품권 판매');
     }
     LISTS.forEach(function (L) {
       if (L.k === 'transfer') {
-        if (on('bags')) {
+        if (inRep('bags')) {
           const bl = BAGS.map(function (b, i) { return S.bags[i] > 0 ? b + ' - ' + S.bags[i] : null; }).filter(Boolean);
           if (bl.length) { o.push('', '<종량제 봉투 판매>'); o = o.concat(bl); }
           else none('종량제 봉투 판매');
         }
-        if (on('stickers')) {
+        if (inRep('stickers')) {
           const sl = STICKERS.map(function (v, i) { return S.stickers[i] > 0 ? won(v) + ' - ' + S.stickers[i] : null; }).filter(Boolean);
           if (sl.length) { o.push('', '<폐기물 스티커 판매>'); o = o.concat(sl); }
           else none('폐기물 스티커 판매');
         }
       }
-      if (!on(L.k)) return;
+      if (!inRep(L.k)) return;
       const rows = validRows(L);
       if (rows.length && L.sum) {
         o.push('', '<' + L.t + '>');
@@ -343,12 +376,21 @@
       else none(L.t);
     });
     S.cfg.custom.forEach(function (c, j) {
+      if (!rep('cu:' + cuId(c, j))) return;
       const arr = cuArr(c, j);
       const cl = c.items.map(function (n, i) { return arr[i] > 0 ? n + ' - ' + arr[i] : null; }).filter(Boolean);
       if (cl.length) { o.push('', '<' + c.t + '>'); o = o.concat(cl); }
       else none(c.t);
     });
-    if (on('note')) {
+    if (inRep('cold')) {
+      const k = todayKey(), cl = [];
+      if (S.cold[k] !== undefined) cl.push(toInput(S.cold[k]) + ' 도착');
+      if (S.coldEnd[k] !== undefined) cl.push(toInput(S.coldEnd[k]) + ' 정리 완료');
+      if (S.boxes[k] !== undefined) cl.push(S.boxes[k] + '박스');
+      if (cl.length) o.push('', '<저온 2차 물류>', cl.join(', '));
+      else none('저온 2차 물류');
+    }
+    if (inRep('note')) {
       if ((S.note || '').trim()) o.push('', '<특이사항>', S.note.trim());
       else none('특이사항');
     }
@@ -384,6 +426,8 @@
     S.cfg.custom.forEach(function (c, j) {
       setT('tot-cu' + j, cuArr(c, j).reduce(function (a, b) { return a + b; }, 0) + '개');
     });
+    renderRepChips();
+    renderWeek();
     document.getElementById('preview').textContent = text();
     renderCompare();
     save();
@@ -835,11 +879,76 @@
     renderColdSheet();
   }
 
+  /* ---- 인수인계 탭 맨 위: 이번 주 한 줄 ---- */
+  function renderWeek() {
+    const box = document.getElementById('weekStrip');
+    if (!box) return;
+    const t = shiftDate(), mon = new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7));
+    const tk = todayKey();
+    let h = '';
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i), k = ymd(d), sh = shiftOn(k);
+      let ph = false;
+      try { ph = PH.some(function (x) { return x.d === k; }); } catch (err) {}
+      const has = !!S.history[k];
+      let cls = 'wd' + (sh ? ' work' : '') + (k === tk ? ' today' : '');
+      const mark = has ? 'rec' : (sh && k < tk ? 'miss' : 'none');
+      h += '<button type="button" class="' + cls + '" data-wday="' + k + '" aria-label="' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAYS[d.getDay()] + '요일' + (sh ? ', 근무 ' + fmtShift(sh) : ', 근무 없음') + (has ? ', 보고 저장됨' : '') + (ph ? ', 사진 있음' : '') + '">' +
+        '<span class="wdn">' + DAYS[d.getDay()] + '</span><span class="wdd">' + d.getDate() + '</span><span class="dot ' + mark + '"></span></button>';
+    }
+    box.innerHTML = h;
+  }
+  document.getElementById('repChips').addEventListener('change', function (e) {
+    const b = e.target.closest('[data-rep]');
+    if (!b) return;
+    setRep(b.dataset.rep, b.checked);
+    refresh();
+  });
+  document.getElementById('setBox').addEventListener('change', function (e) {
+    const b = e.target.closest('[data-rep]');
+    if (!b) return;
+    setRep(b.dataset.rep, b.checked);
+    save(); refresh();
+    const st = document.getElementById('setStatus'); if (st) st.textContent = '보고 글 항목을 바꿨어요.';
+  });
+  document.getElementById('weekStrip').addEventListener('click', function (e) {
+    const b = e.target.closest('[data-wday]');
+    if (!b) return;
+    const p = b.dataset.wday.split('-');
+    calSel = b.dataset.wday; calY = Number(p[0]); calM = Number(p[1]) - 1;
+    showTab('cal'); renderCal();
+    const d = document.getElementById('calDetail');
+    if (d) d.scrollIntoView({ block: 'start' });
+  });
+
   function renderDetail() {
     const box = document.getElementById('calDetail'), p = calSel.split('-');
     const dt = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])), sh = shiftOn(calSel), r = S.history[calSel];
     delArmed = false; clearTimeout(delTimer);
     let h = '<div class="sh"><h2>' + (dt.getMonth() + 1) + '월 ' + dt.getDate() + '일 (' + DAYS[dt.getDay()] + ')</h2><span class="tot">' + (sh ? fmtShift(sh) : '근무 없는 날') + '</span></div>';
+    const facts = [];
+    if (sh) facts.push(['근무', fmtShift(sh) + ' · ' + dur(sh.e - sh.s) + (S.ov[calSel] ? ' (바꾼 날)' : '')]);
+    if (S.cold[calSel] !== undefined || S.coldEnd[calSel] !== undefined || S.boxes[calSel] !== undefined) {
+      const cl = [];
+      if (S.cold[calSel] !== undefined) cl.push(toInput(S.cold[calSel]) + ' 도착');
+      if (S.coldEnd[calSel] !== undefined) cl.push(toInput(S.coldEnd[calSel]) + ' 완료');
+      if (S.cold[calSel] !== undefined && S.coldEnd[calSel] !== undefined && S.coldEnd[calSel] >= S.cold[calSel]) cl.push(dur(S.coldEnd[calSel] - S.cold[calSel]) + ' 걸림');
+      if (S.boxes[calSel] !== undefined) cl.push(S.boxes[calSel] + '박스');
+      facts.push(['저온 물류', cl.join(' · ')]);
+    }
+    if (facts.length) h += '<dl class="facts">' + facts.map(function (f) { return '<dt>' + f[0] + '</dt><dd>' + esc(f[1]) + '</dd>'; }).join('') + '</dl>';
+    const dayPh = PH.filter(function (x) { return x.d === calSel; }).sort(function (x, y) { return x.at - y.at; });
+    if (dayPh.length) {
+      h += '<div class="edit"><h3>그날 올린 사진 ' + dayPh.length + '장</h3>';
+      PHK.forEach(function (K) {
+        const ls = dayPh.filter(function (x) { return phKind(x) === K.k; });
+        if (!ls.length) return;
+        h += '<p class="phcap">' + K.t + ' ' + ls.length + '장</p><div class="phgrid">' + ls.map(function (x) { return '<div class="ph"><img src="' + phUrl(x) + '" alt="' + shortDate(x.d) + ' ' + K.t + '" data-phview="' + x.id + '"></div>'; }).join('') + '</div>';
+      });
+      h += '</div>';
+    } else if (calSel <= todayKey()) {
+      h += '<p class="none">이날 올린 사진은 없어요. 사진은 60일 동안 보관돼요.</p>';
+    }
     if (r) {
       const at = r.at ? new Date(r.at) : null;
       h += '<pre class="receipt" id="recText"></pre><div class="recbar"><span class="tot">' + (at && !isNaN(at) ? pad(at.getHours()) + ':' + pad(at.getMinutes()) + ' 저장' : '') + '</span>' +
@@ -848,13 +957,11 @@
       h += '<p class="none">' + (calSel > todayKey() ? '아직 오지 않은 날이에요.' : '저장된 기록이 없어요. 인수인계 글을 복사하면 그날 기록으로 저장돼요.') + '</p>';
     }
     const ov = S.ov[calSel];
-    h += '<div class="edit"><h3>근무 바꾸기' + (ov ? ' (바꾼 날)' : '') + '</h3>' +
+    h += '<details class="edit ovbox"' + (ov ? ' open' : '') + '><summary>근무 바꾸기' + (ov ? ' (바꾼 날)' : '') + '</summary>' +
       '<div class="times"><label for="ovS">시작</label><input type="time" id="ovS" value="' + toInput(sh ? sh.s : 1140) + '"><label for="ovE">끝</label><input type="time" id="ovE" value="' + toInput(sh ? sh.e : 1440) + '"></div>' +
       '<div class="recbtns"><button type="button" class="reset" data-ov="work">이 시간으로 근무</button><button type="button" class="reset" data-ov="off">쉬는 날로 표시</button>' +
       (ov ? '<button type="button" class="reset" data-ov="reset">정기 근무로 되돌리기</button>' : '') + '</div>' +
-      '<p class="none">대타를 가거나 쉬게 된 날, 시간이 달라진 날에 써요. 끝이 시작보다 이르면 다음 날 새벽으로 계산해요.</p></div>';
-    const dayPh = PH.filter(function (x) { return x.d === calSel; });
-    if (dayPh.length) h += '<div class="edit"><h3>그날 올린 사진 ' + dayPh.length + '장</h3><div class="phgrid">' + dayPh.map(function (x) { return '<div class="ph"><img src="' + phUrl(x) + '" alt="' + shortDate(x.d) + ' 사진" data-phview="' + x.id + '"></div>'; }).join('') + '</div></div>';
+      '<p class="none">대타를 가거나 쉬게 된 날, 시간이 달라진 날에 써요. 끝이 시작보다 이르면 다음 날 새벽으로 계산해요.</p></details>';
     box.innerHTML = h;
     if (r) document.getElementById('recText').textContent = r.text;
   }
@@ -1191,6 +1298,7 @@
       });
       renderPhotos();
       if (typeof renderDetail === 'function' && calSel) { try { renderDetail(); } catch (err) {} }
+      try { renderWeek(); } catch (err) {}
     });
   });
   /* ---- 소비기한 관리 ---- */
@@ -1358,6 +1466,7 @@
     h += '<div class="mform"><input class="rowin" id="cuT" placeholder="새 항목 제목 (예: 택배 접수)" aria-label="새 항목 제목" autocomplete="off">' +
       '<input class="rowin" id="cuI" placeholder="세부 항목을 쉼표로 (예: 일반 택배, 반값 택배)" aria-label="세부 항목" autocomplete="off">' +
       '<div class="recbtns"><button type="button" class="reset" id="cuAdd">항목 만들기</button></div></div></div>';
+    h += '<div class="setgrp" id="repSet"><h3>보고 글에 넣을 항목</h3><p class="none">체크한 항목만 카톡용 글에 들어가요. 화면에서는 그대로 쓸 수 있어요. 인수인계 화면의 체크박스 칸과 미리보기는 위 "보이는 항목"에서 빼거나 다시 넣을 수 있어요.</p>' + repChecks() + '</div>';
     box.innerHTML = h;
   }
   function cfgChanged() { save(); renderSettings(); build(); refresh(); applyTabs(); }
@@ -1599,7 +1708,7 @@
     '특이사항': '점장님께 전할 말을 적어요. 보고 글 맨 아래에 들어가요.',
     '다음 근무자에게': '다음 사람에게 넘길 일을 적어요. 보고 글에는 안 들어가고, "이 내용만 복사"로 따로 보낼 수 있어요.',
     '지난 근무와 비교': '지난 기록과 동전·상품권 수를 비교해서 크게 달라진 곳을 알려 줘요.',
-    '보낼 글': '위에서 채운 내용으로 만들어진 카톡용 글이에요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
+    '보낼 글': '위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
     '업무 매뉴얼': '자주 헷갈리는 업무 순서를 적어 둬요. 설정 탭의 매장 설정 공유로 동료에게 넘길 수 있어요.',
     '소비기한 추가': '상품명과 소비기한을 넣으면 임박한 순서로 정리되고, 알림 시간에 확인할 상품을 알려 줘요.',
     '확인 알림 시간': '이 시간에 앱이 열려 있으면 확인할 상품을 알려 줘요. 앱이 닫혀 있으면 알림이 오지 않아요.',

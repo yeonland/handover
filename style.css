@@ -322,3 +322,27 @@ h2 + .helpbtn { margin-left: 6px; align-self: center; }
 .guide .gbody p, .guide .gbody ol { margin: 0; font-size: 14px; line-height: 1.7; color: var(--ink); }
 .guide .gbody ol { padding-left: 20px; }
 #wzGuide { margin-top: 4px; }
+
+/* 이번 주 한 줄 */
+.weekstrip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.wd { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; padding: 6px 0; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; font-family: var(--f-body); }
+.wd .wdn { font-size: 12px; }
+.wd .wdd { font-size: 16px; font-weight: 700; color: var(--ink); }
+.wd.work { background: var(--field); }
+.wd.today { border-color: var(--accent); }
+.wd.today .wdd { color: var(--accent); }
+/* 보고 글 항목 칩 */
+.repbox .chips { margin-top: 4px; }
+.repchip { padding: 0 14px; cursor: pointer; font: 500 14px var(--f-body); color: var(--muted); background: transparent; text-decoration: line-through; }
+.repchip[aria-pressed="true"] { background: var(--fill-soft); border-color: var(--fill); color: var(--ink); text-decoration: none; }
+.repchip[aria-pressed="true"]::before { content: '✓ '; color: var(--accent); }
+/* 날짜 상세 */
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 4px; font-size: 14px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 500; }
+.phcap { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.ovbox summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font: 700 14px var(--f-body); }
+
+.repgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
+.repgrid .chk { min-height: 40px; color: var(--ink); font-size: 14px; }
+.repbox { padding: 4px 14px 6px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }

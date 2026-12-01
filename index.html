@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2e3a5f">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=20261029c">
+<link rel="stylesheet" href="style.css?v=20261201b">
 </head>
 <body>
 <main class="wrap">
@@ -31,12 +31,14 @@
   </nav>
   <div class="expban" id="expBanner" role="status" hidden></div>
   <div id="view-report" class="view">
+    <div class="weekstrip" id="weekStrip" role="group" aria-label="이번 주 근무 · 누르면 그날 기록을 봐요"></div>
     <section class="sheet" id="welcome" hidden></section>
     <div id="app" class="view"></div>
-    <div class="preview-head">
+    <div class="preview-head" id="previewHead">
       <h2>보낼 글</h2>
       <label class="chk"><input type="checkbox" id="showEmpty"> 비어 있는 항목도 "없음"으로 표시</label>
     </div>
+    <div class="repbox" id="repBox"><p class="none">보고 글에 넣을 항목</p><div id="repChips"></div></div>
     <pre class="receipt" id="preview" aria-label="카톡으로 보낼 글 미리보기"></pre>
     <button type="button" class="reset" id="reset">새 근무 시작</button>
   </div>
@@ -128,6 +130,6 @@
   <button type="button" id="copy">카톡용으로 복사</button>
 </div></div>
 
-<script src="app.js?v=20261029c" defer></script>
+<script src="app.js?v=20261201b" defer></script>
 </body>
 </html>
