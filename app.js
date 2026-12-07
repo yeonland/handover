@@ -1,7 +1,7 @@
 /* 근무 인수인계 웹앱: 입력 폼, 카톡용 글 만들기, 달력, 소비기한, 사진, 설정 */
 (function () {
   const KEY = 'handover-v1';
-  const APP_VERSION = '2026.12.07-4';
+  const APP_VERSION = '2026.12.07-5';
   const COINS = [{ v: 500, n: 50 }, { v: 500, n: 40 }, { v: 100, n: 50 }, { v: 50, n: 50 }, { v: 10, n: 50 }];
   const GIFT = [{ v: 50000, t: '5만원권' }, { v: 10000, t: '1만원권' }, { v: 5000, t: '5천원권' }];
   const LISTS = [
@@ -927,7 +927,7 @@
     const t = e.target;
     if (t.dataset.pkt !== undefined) { const v = t.value.trim(); if (v) S.cfg.phk[Number(t.dataset.pkt)].t = v.slice(0, 30); phkSaved('사진 칸 이름을 바꿨어요.'); return; }
     if (t.dataset.pkm !== undefined) { S.cfg.phk[Number(t.dataset.pkm)].m = t.value.trim().slice(0, 300); phkSaved('멘트를 바꿨어요.'); return; }
-    if (t.dataset.pkw !== undefined) { S.cfg.phk[Number(t.dataset.pkw)].w = t.checked; phkSaved(t.checked ? '이 칸은 마지막에 보고 글과 같이 보내요.' : '이 칸은 따로 보내요.'); }
+    if (t.dataset.pkw !== undefined) { S.cfg.phk[Number(t.dataset.pkw)].w = t.checked; phkSaved(t.checked ? '이 칸은 보고 글 바로 앞에 보내요.' : '이 칸은 정한 순서대로 보내요.'); }
   });
   document.getElementById('setBox').addEventListener('click', function (e) {
     const b = e.target.closest('button');
@@ -1268,13 +1268,13 @@
     PHL().forEach(function (K) {
       const today = phToday(K.k);
       h += '<div class="phkind"><h3>' + esc(K.t) + (today.length ? ' <span class="tot">' + today.length + '장</span>' : '') + '</h3>' +
-        (K.m ? '<p class="phment">“' + esc(K.m) + '”<button type="button" class="linkbtn" data-phment="' + esc(K.k) + '">멘트 복사</button></p>' : '') +
-        (K.w ? '<p class="phnote">마지막에 보고 글과 같이 보내요.</p>' : '') +
+        (K.m ? '<p class="phment">“' + esc(K.m) + '”<button type="button" class="linkbtn" data-phment="' + esc(K.k) + '">멘트 보내기</button></p>' : '') +
+        (K.w ? '<p class="phnote">맨 마지막, 보고 글 바로 앞에 보내요.</p>' : '') +
         '<div class="phrow"><label class="phbtn">사진 추가<input type="file" class="phin" data-phk="' + esc(K.k) + '" accept="image/*" multiple hidden></label>' +
-        (today.length && today.length <= PH_GROUP ? '<button type="button" class="phbtn" data-phshare="' + esc(K.k) + ':0">' + (K.w ? '사진 + 보고 글 보내기' : K.m ? '사진 + 멘트 보내기' : '사진 보내기') + '</button>' : '') + '</div>' +
+        (today.length && today.length <= PH_GROUP ? '<button type="button" class="phbtn" data-phshare="' + esc(K.k) + ':0">' + '사진 보내기' + '</button>' : '') + '</div>' +
         (today.length > PH_GROUP ? '<p class="none">한 번에 보낼 수 있는 사진 수에 제한이 있어서 ' + PH_GROUP + '장씩 나눠 보내요.</p><div class="phrow">' + Array.apply(null, { length: Math.ceil(today.length / PH_GROUP) }).map(function (_, g) {
           const a = g * PH_GROUP + 1, z = Math.min(today.length, (g + 1) * PH_GROUP);
-          return '<button type="button" class="phbtn" data-phshare="' + K.k + ':' + g * PH_GROUP + '">' + a + '~' + z + '번' + (K.w && z === today.length ? ' + 보고 글' : '') + ' 보내기</button>';
+          return '<button type="button" class="phbtn" data-phshare="' + K.k + ':' + g * PH_GROUP + '">' + a + '~' + z + '번' + (K.w && z === today.length ? '' : '') + ' 보내기</button>';
         }).join('') + '</div>' : '') +
         (today.length ? '<div class="phgrid">' + today.map(function (x) {
           return '<div class="ph"><img src="' + phUrl(x) + '" alt="오늘 올린 ' + K.t + '" data-phview="' + x.id + '"><button type="button" class="rm" data-phdel="' + x.id + '" aria-label="사진 지우기">×</button></div>';
@@ -1319,14 +1319,8 @@
         phSay('이 브라우저는 사진 보내기를 지원하지 않아요. 사진을 눌러 크게 연 뒤 길게 눌러 저장하고 카톡에서 보내 주세요.');
         return;
       }
-      let ment = KF && KF.m && start === 0 ? KF.m : '';
-      const lastPart = start + PH_GROUP >= today.length;
-      if (KF && KF.w && lastPart) { ment = (ment ? ment + '\n\n' : '') + text(); remember(); archive(); }
-      if (ment) copyText(ment);
-      const data = { files: files };
-      if (ment) data.text = ment;
-      navigator.share(data).then(function () {
-        phSay((start + 1) + '~' + (start + part.length) + '번 사진을 보냈어요.' + (ment ? ' 멘트가 같이 안 갔으면 카톡에 붙여넣으세요(복사돼 있어요).' : ''));
+      navigator.share({ files: files }).then(function () {
+        phSay((start + 1) + '~' + (start + part.length) + '번 사진을 보냈어요.');
       }).catch(function (err) {
         if (err && err.name === 'AbortError') { phSay('보내기를 취소했어요.'); return; }
         phSay('보내지 못했어요 (' + (err && err.name ? err.name : '오류') + '). 사진 수를 줄이거나, 공유가 막힌 화면일 수 있어요. 주소창에 직접 연 페이지(github.io)에서 다시 눌러 보세요.');
@@ -1344,41 +1338,38 @@
   }
   function sendPhotosW() { return PHL().filter(function (K) { return K.w; }).reduce(function (n, K) { return n + phToday(K.k).length; }, 0); }
   function buildSendQ() {
-    const ph = sendPhotos(), q = [];
-    const withT = [], wMent = [];
+    const ph = sendPhotos(), q = [], last = [];
     PHL().forEach(function (K) {
       const ls = phToday(K.k);
-      if (K.w) { ls.forEach(function (x) { withT.push(x); }); if (K.m && ls.length) wMent.push(K.m); return; }
-      for (let i = 0; i < ls.length; i += PH_GROUP) q.push({ kind: 'ph', K: K, list: ls.slice(i, i + PH_GROUP), a: i + 1, z: Math.min(ls.length, i + PH_GROUP), n: ls.length, ment: i === 0 ? K.m : '' });
+      if (!ls.length) return;
+      const steps = [];
+      if (K.m) steps.push({ kind: 'ment', K: K, text: K.m });
+      for (let i = 0; i < ls.length; i += PH_GROUP) steps.push({ kind: 'ph', K: K, list: ls.slice(i, i + PH_GROUP), a: i + 1, z: Math.min(ls.length, i + PH_GROUP), n: ls.length });
+      (K.w ? last : q).push.apply(K.w ? last : q, steps);
     });
-    const wK = { t: PHL().filter(function (K) { return K.w; }).map(function (K) { return K.t; })[0] || '사진', k: 'w' };
-    let lastW = withT;
-    if (withT.length > PH_GROUP) {
-      const cut = withT.length - (withT.length % PH_GROUP || PH_GROUP);
-      for (let i = 0; i < cut; i += PH_GROUP) q.push({ kind: 'ph', K: wK, list: withT.slice(i, i + PH_GROUP), a: i + 1, z: i + PH_GROUP, n: withT.length, ment: '' });
-      lastW = withT.slice(cut);
-    }
-    q.push({ kind: 'text', list: lastW, ment: wMent.join('\n') });
-    sendSig = ph.map(function (x) { return x.id; }).join(',');
+    q.push.apply(q, last);
+    q.push({ kind: 'text' });
+    sendSig = ph.map(function (x) { return x.id; }).join(',') + '|' + PHL().map(function (K) { return K.k + K.m + K.w; }).join(',');
     return q;
   }
+  function curSig() { return sendPhotos().map(function (x) { return x.id; }).join(',') + '|' + PHL().map(function (K) { return K.k + K.m + K.w; }).join(','); }
   function sendLabel() {
     const lab = document.getElementById('sendLab'), st = document.getElementById('sendStep');
     if (!lab) return;
-    const sig = sendPhotos().map(function (x) { return x.id; }).join(',');
-    if (!sendQ || sig !== sendSig) { sendQ = null; sendIdx = 0; }
+    if (!sendQ || curSig() !== sendSig) { sendQ = null; sendIdx = 0; }
     const q = sendQ || buildSendQ();
     const it = q[sendIdx];
     const phN = sendPhotos().length;
     if (!sendQ) { lab.textContent = q.length > 1 ? '사진·글 보내기' : '글 보내기'; st.textContent = q.length > 1 ? '사진 ' + phN + '장 + 글' : ''; return; }
-    lab.textContent = it.kind === 'ph' ? '다음: ' + it.K.t.replace(/\s*사진$/, '') + (it.n > PH_GROUP ? ' ' + it.a + '~' + it.z : '') : (it.list && it.list.length ? '다음: 사진 ' + it.list.length + '장 + 글' : '다음: 글 보내기');
+    const short = function (K) { return K.t.replace(/\s*사진$/, ''); };
+    lab.textContent = it.kind === 'ph' ? '다음: ' + short(it.K) + ' 사진' + (it.n > PH_GROUP ? ' ' + it.a + '~' + it.z : '') : it.kind === 'ment' ? '다음: ' + short(it.K) + ' 멘트' : '다음: 보고 글';
     st.textContent = (sendIdx + 1) + '/' + q.length + ' 단계';
   }
   function sendReset() { sendQ = null; sendIdx = 0; sendLabel(); }
   function sendDone(msg) {
     sendIdx++;
-    if (sendIdx >= sendQ.length) { say(msg + ' 모두 보냈어요.'); sendReset(); return; }
-    say(msg + ' 다음 버튼을 눌러 이어서 보내요.');
+    if (sendIdx >= sendQ.length) { say((msg ? msg + ' ' : '') + '모두 보냈어요.'); sendReset(); return; }
+    say((msg ? msg + ' ' : '') + '다음 버튼을 눌러 이어서 보내요.');
     sendLabel();
     clearTimeout(sendTimer);
     sendTimer = setTimeout(sendReset, 10 * 60 * 1000);
@@ -1388,20 +1379,24 @@
     return Promise.resolve(false);
   }
   document.getElementById('sendAll').addEventListener('click', function () {
-    const sig = sendPhotos().map(function (x) { return x.id; }).join(',');
-    if (!sendQ || sig !== sendSig) { sendQ = buildSendQ(); sendIdx = 0; }
+    if (!sendQ || curSig() !== sendSig) { sendQ = buildSendQ(); sendIdx = 0; }
     const it = sendQ[sendIdx];
+    if (it.kind === 'ment') {
+      copyText(it.text);
+      if (!navigator.share) { say('멘트를 복사했어요. 카톡에 붙여넣어 주세요.'); sendDone(''); return; }
+      navigator.share({ text: it.text }).then(function () { sendDone(it.K.t.replace(/\s*사진$/, '') + ' 멘트를 보냈어요.'); }, function (err) {
+        if (err && err.name === 'AbortError') { say('취소했어요. 다시 누르면 같은 멘트부터 보내요.'); sendLabel(); return; }
+        say('바로 보내지 못해서 멘트를 복사해 뒀어요. 붙여넣고 다음 버튼을 눌러 주세요.'); sendDone('');
+      });
+      return;
+    }
     if (it.kind === 'text') {
-      const t = (it.ment ? it.ment + '\n\n' : '') + text();
+      const t = text();
       remember(); archive();
       copyText(t);
       if (!navigator.share) { say('글을 복사했어요. 카톡에 붙여넣어 주세요.'); sendReset(); return; }
       const td = { text: t };
-      if (it.list && it.list.length) {
-        const fs = it.list.map(function (x, i) { return new File([x.blob], todayKey() + '_인수인계_' + (sendQ ? sendPhotosW() - it.list.length + i + 1 : i + 1) + '.jpg', { type: 'image/jpeg' }); });
-        if (!navigator.canShare || navigator.canShare({ files: fs })) td.files = fs;
-      }
-      navigator.share(td).then(function () { sendDone(td.files ? '사진과 글을 보냈어요. 글이 안 갔으면 붙여넣으세요(복사돼 있어요).' : '글을 보냈어요.'); }, function (err) {
+      navigator.share(td).then(function () { sendDone('보고 글을 보냈어요.'); }, function (err) {
         if (err && err.name === 'AbortError') { say('글 보내기를 취소했어요. 글은 복사돼 있어서 카톡에 붙여넣어도 돼요.'); return; }
         say('바로 보내지 못해서 글을 복사해 뒀어요. 카톡에 붙여넣어 주세요.'); sendReset();
       });
@@ -1415,9 +1410,7 @@
       say('이 브라우저는 사진 바로 보내기를 지원하지 않아요. 글만 보낼게요.');
       sendIdx = sendQ.length - 1; sendLabel(); return;
     }
-    const sd = { files: files };
-    if (it.ment) { sd.text = it.ment; copyText(it.ment); }
-    navigator.share(sd).then(function () { sendDone(it.K.t + (it.n > PH_GROUP ? ' ' + it.a + '~' + it.z : '') + '을 보냈어요.' + (it.ment ? ' 멘트가 안 갔으면 붙여넣으세요.' : '')); }, function (err) {
+    navigator.share({ files: files }).then(function () { sendDone(it.K.t + (it.n > PH_GROUP ? ' ' + it.a + '~' + it.z : '') + '을 보냈어요.'); }, function (err) {
       if (err && err.name === 'AbortError') { say('보내기를 취소했어요. 다시 누르면 같은 사진부터 보내요.'); sendLabel(); return; }
       say('사진을 보내지 못했어요 (' + (err && err.name ? err.name : '오류') + '). 다시 눌러 보거나, 사진 칸에서 따로 보내 주세요.');
     });
@@ -1427,7 +1420,10 @@
     const mb = e.target.closest('[data-phment]');
     if (!mb) return;
     const K = PHL().filter(function (x) { return x.k === mb.dataset.phment; })[0];
-    if (K && K.m) copyText(K.m).then(function (ok) { phSay(ok ? '멘트를 복사했어요.' : '복사하지 못했어요. 멘트를 길게 눌러 복사해 주세요.'); });
+    if (!K || !K.m) return;
+    copyText(K.m);
+    if (navigator.share) navigator.share({ text: K.m }).then(function () { phSay('멘트를 보냈어요.'); }, function (err) { phSay(err && err.name === 'AbortError' ? '취소했어요. 멘트는 복사돼 있어요.' : '멘트를 복사했어요. 카톡에 붙여넣어 주세요.'); });
+    else phSay('멘트를 복사했어요. 카톡에 붙여넣어 주세요.');
   });
   document.addEventListener('click', function (e) {
     const im = e.target.closest('img[data-phview]');
@@ -1619,14 +1615,14 @@
     h += '<div class="mform"><input class="rowin" id="cuT" placeholder="새 항목 제목 (예: 택배 접수)" aria-label="새 항목 제목" autocomplete="off">' +
       '<input class="rowin" id="cuI" placeholder="세부 항목을 쉼표로 (예: 일반 택배, 반값 택배)" aria-label="세부 항목" autocomplete="off">' +
       '<div class="recbtns"><button type="button" class="reset" id="cuAdd">항목 만들기</button></div></div></div>';
-    h += '<div class="setgrp" id="phkSet"><h3>사진 칸과 같이 보낼 멘트</h3><p class="none">칸 이름과 멘트를 바꾸고, ↑↓로 보내는 순서를 정해요. 멘트는 사진과 같이 가고 클립보드에도 복사돼요. "보고 글과 같이 보내기"를 켠 칸은 맨 마지막에 보고 글과 한 번에 보내요.</p>' +
+    h += '<div class="setgrp" id="phkSet"><h3>사진 칸과 같이 보낼 멘트</h3><p class="none">칸 이름과 멘트를 바꾸고, ↑↓로 보내는 순서를 정해요. 카톡은 사진과 글을 한 번에 받지 못해서, 멘트는 사진 바로 앞에 따로 한 번 보내요. "맨 마지막에 보내기"를 켠 칸은 보고 글 바로 앞에 보내요.</p>' +
       S.cfg.phk.map(function (K, i) {
         return '<div class="man phkrow"><div class="phkhd"><input class="rowin" data-pkt="' + i + '" value="' + esc(K.t) + '" aria-label="사진 칸 이름" autocomplete="off">' +
           '<button type="button" class="rm" data-pkmv="' + i + ':-1" aria-label="' + esc(K.t) + ' 위로"' + (i ? '' : ' disabled') + '>↑</button>' +
           '<button type="button" class="rm" data-pkmv="' + i + ':1" aria-label="' + esc(K.t) + ' 아래로"' + (i < S.cfg.phk.length - 1 ? '' : ' disabled') + '>↓</button>' +
           '<button type="button" class="rm" data-pkdel="' + i + '" aria-label="' + esc(K.t) + ' 칸 빼기"' + (S.cfg.phk.length > 1 ? '' : ' disabled') + '>×</button></div>' +
           '<input class="rowin" data-pkm="' + i + '" value="' + esc(K.m) + '" placeholder="같이 보낼 멘트 (비워 두면 사진만)" aria-label="' + esc(K.t) + ' 멘트" autocomplete="off">' +
-          '<label class="chk"><input type="checkbox" data-pkw="' + i + '"' + (K.w ? ' checked' : '') + '> 마지막에 보고 글과 같이 보내기</label></div>';
+          '<label class="chk"><input type="checkbox" data-pkw="' + i + '"' + (K.w ? ' checked' : '') + '> 맨 마지막(보고 글 바로 앞)에 보내기</label></div>';
       }).join('') +
       '<div class="mform"><input class="rowin" id="pkT" placeholder="새 사진 칸 이름 (예: 매대 사진)" aria-label="새 사진 칸 이름" autocomplete="off"><input class="rowin" id="pkM" placeholder="같이 보낼 멘트 (선택)" aria-label="새 사진 칸 멘트" autocomplete="off">' +
       '<div class="recbtns"><button type="button" class="reset" id="pkAdd">사진 칸 추가</button></div></div></div>';
@@ -1906,12 +1902,12 @@
     '폐기물 스티커 판매': '판 스티커 수를 금액별로 넣어요. 금액은 설정 탭에서 바꿀 수 있어요.',
     '계좌이체': '받은 금액을 한 줄씩 넣어요. 메모는 선택이고, 두 건 이상이면 합계가 함께 나가요.',
     '부분환불': '환불한 금액을 넣어요. 내용은 선택이에요.',
-    '사진 칸과 같이 보낼 멘트': '사진을 보낼 때 같이 갈 멘트예요. 카톡이 사진과 함께 받지 못하면 멘트가 클립보드에 복사돼 있으니 붙여넣으면 돼요.',
+    '사진 칸과 같이 보낼 멘트': '사진 바로 앞에 따로 보내는 멘트예요. 카톡이 사진과 글을 한 번에 받지 못해서 한 단계씩 나눠 보내요.',
     '사진': '칸별로 나눠 올려요. 칸 이름과 멘트는 설정 탭에서 바꿀 수 있어요. 보내기를 누르면 카톡 등으로 바로 공유돼요. 사진은 백업에 들어가지 않고 60일 뒤 지워져요.',
     '특이사항': '점장님께 전할 말을 적어요. 보고 글 맨 아래에 들어가요.',
     '다음 근무자에게': '다음 사람에게 넘길 일을 적어요. 보고 글에는 안 들어가고, "이 내용만 복사"로 따로 보낼 수 있어요.',
     '지난 근무와 비교': '지난 기록과 동전·상품권 수를 비교해서 크게 달라진 곳을 알려 줘요.',
-    '보낼 글': '아래 "사진·글 보내기"를 누르면 오늘 올린 사진을 10장씩, 마지막에 이 글을 순서대로 보내요. 브라우저 규칙 때문에 묶음마다 한 번씩 눌러야 해요. 위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
+    '보낼 글': '아래 "사진·글 보내기"를 누르면 멘트 → 사진(10장씩) → … → 이 글 순서로 한 단계씩 보내요. 브라우저 규칙 때문에 묶음마다 한 번씩 눌러야 해요. 위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
     '업무 매뉴얼': '자주 헷갈리는 업무 순서를 적어 둬요. 설정 탭의 매장 설정 공유로 동료에게 넘길 수 있어요.',
     '소비기한 추가': '상품명과 소비기한을 넣으면 임박한 순서로 정리되고, 알림 시간에 확인할 상품을 알려 줘요.',
     '확인 알림 시간': '이 시간에 앱이 열려 있으면 확인할 상품을 알려 줘요. 앱이 닫혀 있으면 알림이 오지 않아요.',
