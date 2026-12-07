@@ -1,7 +1,7 @@
 /* 근무 인수인계 웹앱: 입력 폼, 카톡용 글 만들기, 달력, 소비기한, 사진, 설정 */
 (function () {
   const KEY = 'handover-v1';
-  const APP_VERSION = '2026.12.01-1';
+  const APP_VERSION = '2026.12.07-1';
   const COINS = [{ v: 500, n: 50 }, { v: 500, n: 40 }, { v: 100, n: 50 }, { v: 50, n: 50 }, { v: 10, n: 50 }];
   const GIFT = [{ v: 50000, t: '5만원권' }, { v: 10000, t: '1만원권' }, { v: 5000, t: '5천원권' }];
   const LISTS = [
@@ -1209,6 +1209,7 @@
   function phKind(x) { return x.k || 'etc'; }
   function phToday(k) { return PH.filter(function (x) { return x.d === todayKey() && phKind(x) === k; }).sort(function (a, b) { return a.at - b.at; }); }
   function renderPhotos() {
+    try { sendLabel(); } catch (err) {}
     const box = document.getElementById('photoBox');
     if (!box) return;
     const total = PH.filter(function (x) { return x.d === todayKey(); }).length;
@@ -1276,6 +1277,73 @@
       phSay('보내지 못했어요 (' + (err && err.name ? err.name : '오류') + ').');
     }
   }
+  /* ---- 사진·글 순서대로 보내기: 누를 때마다 다음 묶음을 공유해요 ---- */
+  let sendQ = null, sendIdx = 0, sendSig = '', sendTimer;
+  function sendPhotos() {
+    const out = [];
+    PHK.forEach(function (K) { phToday(K.k).forEach(function (x) { out.push(x); }); });
+    return out;
+  }
+  function buildSendQ() {
+    const ph = sendPhotos(), q = [];
+    for (let i = 0; i < ph.length; i += PH_GROUP) q.push({ kind: 'ph', list: ph.slice(i, i + PH_GROUP), a: i + 1, z: Math.min(ph.length, i + PH_GROUP) });
+    q.push({ kind: 'text' });
+    sendSig = ph.map(function (x) { return x.id; }).join(',');
+    return q;
+  }
+  function sendLabel() {
+    const lab = document.getElementById('sendLab'), st = document.getElementById('sendStep');
+    if (!lab) return;
+    const sig = sendPhotos().map(function (x) { return x.id; }).join(',');
+    if (!sendQ || sig !== sendSig) { sendQ = null; sendIdx = 0; }
+    const q = sendQ || buildSendQ();
+    const it = q[sendIdx];
+    if (!sendQ) { lab.textContent = q.length > 1 ? '사진·글 보내기' : '글 보내기'; st.textContent = q.length > 1 ? '사진 ' + (q[q.length - 2].z) + '장 + 글' : ''; return; }
+    lab.textContent = it.kind === 'ph' ? '다음: 사진 ' + it.a + '~' + it.z : '다음: 글 보내기';
+    st.textContent = (sendIdx + 1) + '/' + q.length + ' 단계';
+  }
+  function sendReset() { sendQ = null; sendIdx = 0; sendLabel(); }
+  function sendDone(msg) {
+    sendIdx++;
+    if (sendIdx >= sendQ.length) { say(msg + ' 모두 보냈어요.'); sendReset(); return; }
+    say(msg + ' 다음 버튼을 눌러 이어서 보내요.');
+    sendLabel();
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(sendReset, 10 * 60 * 1000);
+  }
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(function () { return true; }, function () { return false; });
+    return Promise.resolve(false);
+  }
+  document.getElementById('sendAll').addEventListener('click', function () {
+    const sig = sendPhotos().map(function (x) { return x.id; }).join(',');
+    if (!sendQ || sig !== sendSig) { sendQ = buildSendQ(); sendIdx = 0; }
+    const it = sendQ[sendIdx];
+    if (it.kind === 'text') {
+      const t = text();
+      remember(); archive();
+      copyText(t);
+      if (!navigator.share) { say('글을 복사했어요. 카톡에 붙여넣어 주세요.'); sendReset(); return; }
+      navigator.share({ text: t }).then(function () { sendDone('글을 보냈어요.'); }, function (err) {
+        if (err && err.name === 'AbortError') { say('글 보내기를 취소했어요. 글은 복사돼 있어서 카톡에 붙여넣어도 돼요.'); return; }
+        say('바로 보내지 못해서 글을 복사해 뒀어요. 카톡에 붙여넣어 주세요.'); sendReset();
+      });
+      return;
+    }
+    const files = it.list.map(function (x, i) {
+      const K = PHK.filter(function (k) { return k.k === phKind(x); })[0];
+      return new File([x.blob], todayKey() + '_' + (it.a + i) + '_' + (K ? K.f : '사진') + '.jpg', { type: 'image/jpeg' });
+    });
+    if (!navigator.share || (navigator.canShare && !navigator.canShare({ files: files }))) {
+      say('이 브라우저는 사진 바로 보내기를 지원하지 않아요. 글만 보낼게요.');
+      sendIdx = sendQ.length - 1; sendLabel(); return;
+    }
+    navigator.share({ files: files }).then(function () { sendDone('사진 ' + it.a + '~' + it.z + '번을 보냈어요.'); }, function (err) {
+      if (err && err.name === 'AbortError') { say('보내기를 취소했어요. 다시 누르면 같은 사진부터 보내요.'); sendLabel(); return; }
+      say('사진을 보내지 못했어요 (' + (err && err.name ? err.name : '오류') + '). 다시 눌러 보거나, 사진 칸에서 따로 보내 주세요.');
+    });
+  });
+
   document.addEventListener('click', function (e) {
     const im = e.target.closest('img[data-phview]');
     if (im) {
@@ -1708,7 +1776,7 @@
     '특이사항': '점장님께 전할 말을 적어요. 보고 글 맨 아래에 들어가요.',
     '다음 근무자에게': '다음 사람에게 넘길 일을 적어요. 보고 글에는 안 들어가고, "이 내용만 복사"로 따로 보낼 수 있어요.',
     '지난 근무와 비교': '지난 기록과 동전·상품권 수를 비교해서 크게 달라진 곳을 알려 줘요.',
-    '보낼 글': '위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
+    '보낼 글': '아래 "사진·글 보내기"를 누르면 오늘 올린 사진을 10장씩, 마지막에 이 글을 순서대로 보내요. 브라우저 규칙 때문에 묶음마다 한 번씩 눌러야 해요. 위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
     '업무 매뉴얼': '자주 헷갈리는 업무 순서를 적어 둬요. 설정 탭의 매장 설정 공유로 동료에게 넘길 수 있어요.',
     '소비기한 추가': '상품명과 소비기한을 넣으면 임박한 순서로 정리되고, 알림 시간에 확인할 상품을 알려 줘요.',
     '확인 알림 시간': '이 시간에 앱이 열려 있으면 확인할 상품을 알려 줘요. 앱이 닫혀 있으면 알림이 오지 않아요.',

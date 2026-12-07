@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2e3a5f">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=20261201b">
+<link rel="stylesheet" href="style.css?v=20261207a">
 </head>
 <body>
 <main class="wrap">
@@ -127,9 +127,12 @@
 
 <div class="bar"><div class="bar-inner">
   <span id="status" role="status" aria-live="polite"></span>
-  <button type="button" id="copy">카톡용으로 복사</button>
+  <div class="barbtns">
+    <button type="button" id="copy">글 복사</button>
+    <button type="button" id="sendAll"><span id="sendLab">사진·글 보내기</span><small id="sendStep"></small></button>
+  </div>
 </div></div>
 
-<script src="app.js?v=20261201b" defer></script>
+<script src="app.js?v=20261207a" defer></script>
 </body>
 </html>
