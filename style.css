@@ -356,3 +356,9 @@ h2 + .helpbtn { margin-left: 6px; align-self: center; }
 #sendAll { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 48px; padding: 4px 12px; border: 0; border-radius: 10px; background: var(--fill); color: var(--fill-ink); font: 700 15px var(--f-body); cursor: pointer; line-height: 1.25; }
 #sendAll small { font-size: 12px; font-weight: 500; opacity: .85; }
 #sendAll small:empty { display: none; }
+
+.phment { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 4px 0 0; font-size: 14px; color: var(--ink); }
+.phment .linkbtn { min-height: 36px; }
+.phkrow { display: flex; flex-direction: column; gap: 6px; padding-block: 10px; }
+.phkhd { display: grid; grid-template-columns: minmax(0, 1fr) 40px 40px 44px; gap: 6px; }
+.phkhd .rm:disabled { opacity: .35; cursor: default; }
