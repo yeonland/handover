@@ -164,9 +164,9 @@ h2 { margin: 0; font-family: var(--f-display); font-weight: 400; font-size: 20px
 .ph .rm { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; min-width: 0; min-height: 0; padding: 0; border: 0; background: rgba(0, 0, 0, 0.55); color: #fff; border-radius: 50%; font-size: 16px; line-height: 1; }
 .ph .rm::before { content: ''; position: absolute; inset: -8px; }
 .phbtn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--ink); font: 500 14px var(--f-body); cursor: pointer; }
-.phkind { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
-.phkind + .phkind { margin-top: 0; padding-bottom: 0; }
-#photoBox .phkind:first-of-type { margin-top: 8px; }
+.phkind { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 14px; border-radius: var(--r-ctl); background: var(--field); }
+#photoBox .phkind:first-of-type { margin-top: 14px; }
+.phkind .phbtn { background: var(--surface); }
 #photoBox #phStatus:empty { display: none; }
 #photoBox #phStatus { margin-top: 12px; }
 .phkind h3 { margin: 0; font-size: 15px; font-weight: 700; }
@@ -363,7 +363,7 @@ h2 + .helpbtn { margin-left: 6px; align-self: center; }
 #sendAll small { font-size: 12px; font-weight: 500; opacity: .85; }
 #sendAll small:empty { display: none; }
 
-.phment { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: -4px 0 0; font-size: 14px; color: var(--ink); }
+.phment { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: -6px 0 0; font-size: 14px; color: var(--ink); }
 .phnote { margin: -6px 0 0; font-size: 13px; color: var(--muted); }
 .phment .linkbtn { min-height: 36px; }
 .phkrow { display: flex; flex-direction: column; gap: 6px; padding-block: 10px; }
