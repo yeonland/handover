@@ -1,7 +1,15 @@
-/* 근무 인수인계 웹앱: 입력 폼, 카톡용 글 만들기, 달력, 소비기한, 사진, 설정 */
+/* 교대노트: 편의점 근무 교대 인수인계 웹앱
+ * 서버 없이 이 브라우저의 localStorage(기록)와 IndexedDB(사진)에만 저장해요.
+ * 코드 구조와 이름 규칙은 README.md의 "코드 구조"를 봐 주세요.
+ *
+ * 순서: 1 상수 · 2 날짜 · 3 할 일 · 4 저장값 · 5 항목 · 6 글자 · 7 화면 그리기 · 8 보고 글
+ *       9 화면 이벤트 · 10 메시지·복사 · 11~19 기록·달력·백업 · 20 매뉴얼 · 21~22 사진·보내기
+ *       23 소비기한 · 24 설정 · 25 탭 · 26 처음 설정 · 27 매장 설정 공유 · 28 도움말 · 29 PWA · 30 시작
+ */
 (function () {
+  /* ==== 1. 상수와 기본값 ==== */
   const KEY = 'handover-v1';
-  const APP_VERSION = '2026.12.07-7';
+  const APP_VERSION = '2026.12.10-1';
   const COINS = [{ v: 500, n: 50 }, { v: 500, n: 40 }, { v: 100, n: 50 }, { v: 50, n: 50 }, { v: 10, n: 50 }];
   const GIFT = [{ v: 50000, t: '5만원권' }, { v: 10000, t: '1만원권' }, { v: 5000, t: '5천원권' }];
   const LISTS = [
@@ -14,8 +22,9 @@
   const SECTIONS = [
     ['notices', '점장님 전달 사항'], ['tasks', '오늘 할 일'], ['coins', '동전'], ['gift', '문화상품권 재고'], ['giftSold', '문화상품권 판매'],
     ['cig', '담배 보루 판매'], ['bags', '종량제 봉투 판매'], ['stickers', '폐기물 스티커 판매'], ['transfer', '계좌이체'], ['refund', '부분환불'],
-    ['note', '특이사항'], ['next', '다음 근무자에게'], ['compare', '지난 근무와 비교'], ['expiry', '소비기한 탭'], ['photos', '사진'], ['repPick', '보고 항목 체크박스'], ['preview', '보낼 글 미리보기']
+    ['note', '특이사항'], ['next', '다음 근무자에게'], ['compare', '지난 근무와 비교'], ['expiry', '소비기한 탭'], ['photos', '사진'], ['preview', '보낼 글 미리보기']
   ];
+  const SECTION_IDS = SECTIONS.map(function (x) { return x[0]; });
   function defPhk() {
     return [
       { k: 'cool', t: '냉장 진열 사진', m: '냉장 진열 및 검수 완료했습니다!' },
@@ -30,6 +39,30 @@
     const out = arr.filter(function (x) { return x && typeof x.k === 'string' && typeof x.t === 'string' && !seen[x.k] && (seen[x.k] = true); }).slice(0, 12)
       .map(function (x) { return { k: x.k.slice(0, 24), t: x.t.slice(0, 30), m: typeof x.m === 'string' ? x.m.slice(0, 300) : '', w: x.w === true }; });
     return out.length ? out : defPhk();
+  }
+  /* 밖에서 들어온 설정(백업·매장 설정)을 검사해서 안전한 값만 남겨요 */
+  function cleanCfg(c, newIds) {
+    const hide = {}, rep = {};
+    if (c.hide && typeof c.hide === 'object') Object.keys(c.hide).forEach(function (k) { if (SECTION_IDS.indexOf(k) >= 0 && c.hide[k]) hide[k] = true; });
+    if (c.rep && typeof c.rep === 'object') Object.keys(c.rep).forEach(function (k) { if (typeof c.rep[k] === 'boolean') rep[k] = c.rep[k]; });
+    return {
+      hide: hide, rep: rep,
+      bags: c.bags.map(function (b) { return String(b).slice(0, 12); }).filter(Boolean).slice(0, 30),
+      stickers: c.stickers.map(Number).filter(function (v) { return v > 0 && v < 1e7; }).slice(0, 30),
+      phk: phkClean(c.phk),
+      custom: (Array.isArray(c.custom) ? c.custom : []).filter(function (x) { return x && typeof x.t === 'string' && Array.isArray(x.items); }).slice(0, 20).map(function (x, k) {
+        return { id: newIds ? 'c' + Date.now() + k : String(x.id || 'c' + k), t: x.t.slice(0, 40), items: x.items.map(function (y) { return String(y).slice(0, 40); }).filter(Boolean).slice(0, 30) };
+      })
+    };
+  }
+  function isCfg(c) { return !!(c && typeof c === 'object' && Array.isArray(c.bags) && Array.isArray(c.stickers)); }
+  /* 봉투·스티커 규격이 바뀌면 개수 배열도 새 길이로 비워요 */
+  function useCfg(c) {
+    S.cfg = c;
+    applyCfg(S.cfg);
+    S.bags = BAGS.map(function () { return 0; });
+    S.stickers = STICKERS.map(function () { return 0; });
+    S.cc = {};
   }
   function defCfg() { return { hide: {}, bags: BAGS.slice(), stickers: STICKERS.slice(), custom: [], phk: defPhk() }; }
 
@@ -73,6 +106,8 @@
     { id: 'waste', t: '폐기', m: null, n: '폐기 나오면 폐기 사진 보내기' },
     { id: 'cold', t: '근무 중', m: null, n: '저온 2차 물류정리' }
   ];
+
+  /* ==== 2. 날짜·시각 도우미 ==== */
   const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
   const LEGACY_WEEK = { 1: { s: 1140, e: 1440 }, 2: { s: 1140, e: 1440 }, 3: { s: 1200, e: 1440 } };
   function baseShift(dow) { const w = S.week && S.week[dow]; return w && typeof w.s === 'number' && typeof w.e === 'number' ? { s: w.s, e: w.e } : null; }
@@ -86,12 +121,22 @@
   function shiftDate() { const d = new Date(); if (d.getHours() < 5) d.setDate(d.getDate() - 1); return d; }
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function todayKey() { return ymd(shiftDate()); }
+  /* "19:30" → 1170분 */
+  function parseHM(v) { return v ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3, 5)) : null; }
+  /* 시작·끝 입력값 → 근무 시간. 끝이 시작보다 이르면 다음 날 새벽으로 봐요 */
+  function shiftFromInputs(sv, ev) {
+    const s = parseHM(sv), e = parseHM(ev);
+    if (s === null || e === null) return null;
+    return { s: s, e: e <= s ? e + 1440 : e };
+  }
+  function isDateKey(k) { return /^\d{4}-\d{2}-\d{2}$/.test(k); }
+  function shortDate(key) { return Number(key.split('-')[1]) + '/' + Number(key.split('-')[2]) + ' (' + DAYS[keyDow(key)] + ')'; }
   function shiftText() { const d = shiftDate(), sh = shiftOn(ymd(d)); return DAYS[d.getDay()] + (sh ? ' ' + fmtShift(sh) : ' 근무 없는 날'); }
-  /* ---- 저온 물류 도착 시각 기록과 평균 ---- */
+  /* ==== 3. 오늘 할 일과 저온 물류 ==== */
+  /* 새벽(05시 전) 시각은 근무일 다음 날이라 24시간을 더해요 */
   function coldMin(v) {
-    if (!v) return null;
-    const h = Number(v.slice(0, 2)), mi = Number(v.slice(3, 5));
-    return h * 60 + mi + (h < 5 ? 1440 : 0);
+    const m = parseHM(v);
+    return m === null ? null : m + (m < 300 ? 1440 : 0);
   }
   function freshTasks() { const k = todayKey(); return { d: k, done: {}, time: S.cold[k] !== undefined ? toInput(S.cold[k]) : '', end: S.coldEnd[k] !== undefined ? toInput(S.coldEnd[k]) : '' }; }
   function coldTook() {
@@ -150,7 +195,12 @@
         (t.id === 'cold' ? '<div class="coldtime nb"><label for="coldTime">도착 시각</label><input type="time" id="coldTime" value="' + esc(S.tasks.time || '') + '"><span class="grp"><label for="boxCnt">정리</label><input type="number" id="boxCnt" inputmode="numeric" min="0" class="boxcnt" value="' + esc(S.boxes[todayKey()] === undefined ? '' : String(S.boxes[todayKey()])) + '"><span>박스</span></span></div><div class="coldtime"><label for="coldEnd">완료 시각</label><input type="time" id="coldEnd" value="' + esc(S.tasks.end || '') + '"><span>' + coldTook() + '</span></div>' + coldHintHtml() : '');
     }).join('');
   }
+
+  /* ==== 4. 저장값 불러오기·저장 ==== */
+  /* 규격이 바뀌어 개수 배열 길이가 안 맞으면 개수는 버리고 이 값들만 옮겨요 */
+  const KEEP_ON_RESIZE = ['history', 'wage', 'ov', 'notices', 'manual', 'readNext', 'week', 'cfg', 'cc', 'exp', 'expCfg', 'me', 'repFuture', 'cold', 'boxes', 'coldEnd', 'onboarded'];
   let S = fresh();
+  let PH = []; /* 사진 목록 (IndexedDB에서 읽어 와요) */
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -159,7 +209,11 @@
       if (p.week === undefined) f.week = JSON.parse(JSON.stringify(LEGACY_WEEK));
       applyCfg(f.cfg);
       if (f.coins.length === COINS.length && f.gift.length === GIFT.length && f.giftSold.length === GIFT.length && f.bags.length === BAGS.length && f.stickers.length === STICKERS.length) S = f;
-      else { S.history = f.history || {}; S.wage = f.wage; S.ov = f.ov; S.notices = f.notices; S.manual = f.manual; S.readNext = f.readNext; S.week = f.week; S.cfg = f.cfg; S.cc = f.cc; S.exp = f.exp; S.expCfg = f.expCfg; S.bags = BAGS.map(function () { return 0; }); S.stickers = STICKERS.map(function () { return 0; }); S.me = f.me; S.repFuture = f.repFuture; S.cold = f.cold; S.boxes = f.boxes || {}; S.coldEnd = f.coldEnd || {}; }
+      else {
+        KEEP_ON_RESIZE.forEach(function (k) { S[k] = f[k]; });
+        S.bags = BAGS.map(function () { return 0; });
+        S.stickers = STICKERS.map(function () { return 0; });
+      }
     }
   } catch (e) {}
   function hasData() { return !!(Object.keys(S.history).length || Object.keys(S.week).length || (S.me && (S.me.name || '').trim())); }
@@ -177,6 +231,8 @@
     BAGS = c.bags;
     STICKERS = c.stickers;
   }
+
+  /* ==== 5. 보이는 항목·보고 글 항목 ==== */
   function on(id) { return !(S.cfg && S.cfg.hide && S.cfg.hide[id]); }
   /* 보고 글에 넣을지: 기본은 넣고, 물류는 기본으로 빼요 */
   const REP_OFF_DEFAULT = { cold: true };
@@ -194,18 +250,16 @@
     if (on('note')) out.push(['note', '특이사항']);
     return out;
   }
-  function repChecks(pre) {
+  function repChecks() {
     return '<div class="repgrid">' + repItems().map(function (x) {
       return '<label class="chk"><input type="checkbox" data-rep="' + esc(x[0]) + '"' + (rep(x[0]) ? ' checked' : '') + ' aria-label="보고 글에 ' + esc(x[1]) + ' 넣기"> ' + esc(x[1]) + '</label>';
     }).join('') + '</div>';
   }
-  function renderRepChips() {
-    const wrap = document.getElementById('repBox'), box = document.getElementById('repChips');
-    if (wrap) wrap.hidden = !on('repPick');
-    if (box) box.innerHTML = repChecks();
-    const pv = document.getElementById('preview'), ph = document.getElementById('previewHead');
-    if (pv) pv.hidden = !on('preview');
-    if (ph) ph.hidden = !on('preview') && !on('repPick');
+  /* 설정에서 미리보기를 뺐으면 미리보기 칸을 숨겨요 */
+  function syncPreview() {
+    const hide = !on('preview');
+    document.getElementById('preview').hidden = hide;
+    document.getElementById('previewHead').hidden = hide;
   }
   function setRep(id, v) {
     if (!S.cfg.rep || typeof S.cfg.rep !== 'object') S.cfg.rep = {};
@@ -226,11 +280,13 @@
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
+  /* ==== 6. 글자 도우미 ==== */
   function won(n) { return n.toLocaleString('en-US'); }
   function digits(s) { return String(s).replace(/[^\d]/g, ''); }
   function fmt(s) { const d = digits(s); return d ? won(Number(d)) : String(s).trim(); }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 
+  /* ==== 7. 인수인계 화면 그리기 ==== */
   function stepper(group, i, label, val) {
     return '<div class="stepper" data-group="' + group + '" data-i="' + i + '">' +
       '<button type="button" data-act="dec" aria-label="' + label + ' 하나 줄이기">−</button>' +
@@ -239,7 +295,6 @@
   }
 
   function build() {
-    const app = document.getElementById('app');
     let h = '';
     h += '<section class="sheet live"><div class="sh"><h2>지금 근무</h2><span class="tot" id="liveClock"></span></div>' +
       '<div class="livegrid"><p class="livemain" id="liveMain"></p><p class="earn" id="liveEarn" hidden></p></div><p class="livesub" id="liveSub"></p>' +
@@ -284,7 +339,6 @@
       }
       if (!on(L.k)) return;
       h += '<section class="sheet"><div class="sh"><h2>' + L.t + '</h2><span class="tot" id="cnt-' + L.k + '"></span></div>' +
-        (L.names ? '<div class="chips" id="chips-' + L.k + '"></div>' : '') +
         '<div class="rows" id="rows-' + L.k + '"></div>' +
         '<button type="button" class="add" data-add="' + L.k + '">+ 한 줄 추가</button>';
       if (L.names) h += '<datalist id="dl-' + L.k + '"></datalist>';
@@ -328,21 +382,13 @@
         '<button type="button" class="rm" data-rm="' + k + '" data-i="' + i + '" aria-label="' + (i + 1) + '번째 줄 지우기">×</button></div>';
     }).join('');
   }
+  /* 담배 이름 자동완성 목록 */
   function renderNames(k) {
     const dl = document.getElementById('dl-' + k);
-    if (!dl) return;
-    dl.innerHTML = (S.names[k] || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
-    const ch = document.getElementById('chips-' + k);
-    if (ch) {
-      ch.innerHTML = (S.names[k] || []).length ? (S.names[k] || []).map(function (n, i) {
-        const row = S.rows[k].filter(function (r) { return r.a.trim() === n && r.b.trim(); })[0];
-        return '<span class="chip"><button type="button" class="chipadd" data-nk="' + k + '" data-ni="' + i + '" data-d="1" aria-label="' + esc(n) + ' 1보루 추가">' + esc(n) + ' +1' + (row ? ' (' + esc(row.b.trim()) + ')' : '') + '</button>' +
-          '<button type="button" data-nk="' + k + '" data-ni="' + i + '" data-d="-1" aria-label="' + esc(n) + ' 1보루 빼기">−</button>' +
-          '<button type="button" data-nk="' + k + '" data-ni="' + i + '" data-d="x" aria-label="' + esc(n) + ' 버튼 지우기">×</button></span>';
-      }).join('') : '<p class="none">한 번 입력해 두면 자주 파는 담배가 버튼으로 생겨요.</p>';
-    }
+    if (dl) dl.innerHTML = (S.names[k] || []).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('');
   }
 
+  /* ==== 8. 보고 글 만들기 ==== */
   function validRows(L) {
     return S.rows[L.k].filter(function (r) { return (L.sum || L.money) ? r.b.trim() : r.a.trim() && r.b.trim() && !(L.names && !(Number(digits(r.b)) > 0)); });
   }
@@ -351,7 +397,6 @@
   }
   function lineOf(L, r) {
     if (L.money) return (r.a.trim() ? r.a.trim() + ' - ' : '') + fmt(r.b) + '원';
-    if (L.k === 'sticker') return fmt(r.a) + ' - ' + r.b.trim();
     return r.a.trim() + ' - ' + r.b.trim();
   }
 
@@ -445,13 +490,14 @@
     S.cfg.custom.forEach(function (c, j) {
       setT('tot-cu' + j, cuArr(c, j).reduce(function (a, b) { return a + b; }, 0) + '개');
     });
-    renderRepChips();
+    syncPreview();
     renderWeek();
     document.getElementById('preview').textContent = text();
     renderCompare();
     save();
   }
 
+  /* ==== 9. 인수인계 화면 이벤트 ==== */
   const app = document.getElementById('app');
   app.addEventListener('click', function (e) {
     const b = e.target.closest('button');
@@ -466,15 +512,7 @@
       const k = b.dataset.rdec !== undefined ? b.dataset.rdec : b.dataset.rinc, row = S.rows[k][Number(b.dataset.i)];
       row.b = String(Math.max(0, (Number(digits(row.b)) || 0) + (b.dataset.rinc !== undefined ? 1 : -1)));
       b.closest('.rstep').querySelector('input').value = row.b;
-      renderNames(k); refresh();
-    } else if (b.dataset.nk) {
-      const k = b.dataset.nk, nm = S.names[k][Number(b.dataset.ni)], d = b.dataset.d;
-      if (d === 'x') { S.names[k].splice(Number(b.dataset.ni), 1); save(); renderNames(k); return; }
-      const row = S.rows[k].filter(function (r) { return r.a.trim() === nm; })[0];
-      if (row) { row.b = String(Math.max(0, (Number(digits(row.b)) || 0) + Number(d))); }
-      else if (d === '1') S.rows[k].push({ a: nm, b: '1' });
-      S.rows[k] = S.rows[k].filter(function (r) { return !(r.a.trim() === nm && r.b === '0'); });
-      renderRows(k); renderNames(k); refresh();
+      refresh();
     } else if (b.dataset.add) {
       const k = b.dataset.add;
       S.rows[k].push({ a: '', b: '' });
@@ -484,13 +522,10 @@
       refresh();
     } else if (b.dataset.phdel) {
       phDelete(b.dataset.phdel);
-    } else if (b.dataset.phshare !== undefined) {
-      phShare(b.dataset.phshare.split(':')[0], Number(b.dataset.phshare.split(':')[1]));
     } else if (b.id === 'nextCopy') {
       const nt = (S.next || '').trim();
       if (!nt) { say('적은 내용이 없어요.'); return; }
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(nt).then(function () { say('다음 근무자용 글을 복사했어요.'); }, function () { say('복사에 실패했어요. 직접 선택해 복사해 주세요.'); });
-      else say('복사에 실패했어요. 직접 선택해 복사해 주세요.');
+      copyOrSelect(nt, document.getElementById('nextNote'), '다음 근무자용 글을 복사했어요.');
     } else if (b.id === 'noticeAdd') {
       addNotice();
     } else if (b.id === 'noticeClear') {
@@ -509,7 +544,7 @@
       if (wi) { wi.scrollIntoView({ block: 'center' }); wi.focus(); }
     } else if (b.dataset.rm) {
       S.rows[b.dataset.rm].splice(Number(b.dataset.i), 1);
-      renderRows(b.dataset.rm); renderNames(b.dataset.rm);
+      renderRows(b.dataset.rm);
       refresh();
     }
   });
@@ -542,7 +577,7 @@
       refresh();
     } else if (el.dataset.k) {
       S.rows[el.dataset.k][Number(el.dataset.i)][el.dataset.f] = el.value;
-      if (el.dataset.f === 'b') renderNames(el.dataset.k); refresh();
+      refresh();
     }
   });
   app.addEventListener('change', function (e) {
@@ -587,38 +622,51 @@
 
   document.getElementById('showEmpty').addEventListener('change', function (e) { S.showEmpty = e.target.checked; refresh(); });
 
-  const statusEl = document.getElementById('status'), calStatus = document.getElementById('calStatus');
+  /* ==== 10. 상태 메시지와 복사 ==== */
+  /* say: 아래 막대와 달력 탭에 잠깐 띄우는 메시지. 탭마다 쓰는 메시지는 sayIn(id)로 만들어요 */
   let statusTimer;
   function say(m) {
-    statusEl.textContent = m; calStatus.textContent = m;
+    setT('status', m); setT('calStatus', m);
     clearTimeout(statusTimer);
-    statusTimer = setTimeout(function () { statusEl.textContent = ''; calStatus.textContent = ''; }, 3500);
+    statusTimer = setTimeout(function () { setT('status', ''); setT('calStatus', ''); }, 3500);
+  }
+  function sayIn(id) { return function (m) { setT(id, m); }; }
+  const manSay = sayIn('manStatus'), expSay = sayIn('expStatus'), setSay = sayIn('setStatus'), shareSay = sayIn('shareStatus');
+  /* 클립보드에 복사. 성공하면 true */
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(function () { return true; }, function () { return false; });
+    return Promise.resolve(false);
+  }
+  /* 복사가 막히면 글을 선택해 두고 길게 눌러 복사하라고 알려요 */
+  function selectText(el) {
+    if (!el) return;
+    if (el.select) { el.focus(); el.select(); return; }
+    const rg = document.createRange(); rg.selectNodeContents(el);
+    const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+    el.scrollIntoView({ block: 'center' });
+  }
+  function copyOrSelect(t, el, okMsg, tell) {
+    tell = tell || say;
+    copyText(t).then(function (ok) {
+      if (ok) tell(okMsg);
+      else { selectText(el); tell('글이 선택됐어요. 길게 눌러 복사하세요.'); }
+    });
   }
 
+  /* 보고할 때 적은 담배 이름을 자동완성 목록에 넣어요 */
   function remember() {
-    ['cig'].forEach(function (k) {
-      validRows(LISTS.filter(function (x) { return x.k === k; })[0]).forEach(function (r) {
-        const n = r.a.trim();
-        if (n && S.names[k].indexOf(n) < 0) S.names[k].push(n);
-      });
-      renderNames(k);
+    S.rows.cig.forEach(function (r) {
+      const n = r.a.trim();
+      if (n && S.names.cig.indexOf(n) < 0) S.names.cig.push(n);
     });
+    renderNames('cig');
     save();
   }
   document.getElementById('copy').addEventListener('click', function () {
     const t = text();
     remember();
     archive();
-    function fallback() {
-      const pre = document.getElementById('preview'), r = document.createRange();
-      r.selectNodeContents(pre);
-      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-      pre.scrollIntoView({ block: 'center' });
-      say('글이 선택됐어요. 길게 눌러 복사하세요.');
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).then(function () { say('복사했어요. 오늘 기록으로도 저장했어요.'); }, fallback);
-    } else fallback();
+    copyOrSelect(t, document.getElementById('preview'), '복사했어요. 오늘 기록으로도 저장했어요.');
   });
 
   const resetBtn = document.getElementById('reset');
@@ -645,13 +693,13 @@
   });
   function disarm() { clearTimeout(armTimer); resetBtn.classList.remove('armed'); resetBtn.textContent = '새 근무 시작'; }
 
-  /* ---- 달력과 저장된 기록 ---- */
+  /* ==== 11. 보고 기록 저장 ==== */
   function archive() {
     S.history[todayKey()] = { text: text(), at: Date.now(), coins: S.coins.slice(), gift: S.gift.slice(), sold: S.giftSold.slice(), next: (S.next || '').trim() };
     save();
   }
 
-  /* ---- 저온 물류 도착 기록 (달력 탭) ---- */
+  /* ==== 12. 달력 탭: 저온 물류 기록 ==== */
   function renderColdSheet() {
     const box = document.getElementById('coldSheet');
     if (!box) return;
@@ -668,13 +716,12 @@
       h += '<p class="none">인수인계 탭의 "저온 2차 물류정리"에 도착 시각을 적으면 여기에 쌓이고 평균이 계산돼요.</p>';
     }
     h += '<div class="cmps">' + keys.slice(0, 8).map(function (k) {
-      return '<div class="cmp"><span>' + dayLabel(k) + '</span><b>' + toInput(S.cold[k]) + ' <button type="button" class="linkbtn" data-cdel="' + k + '" aria-label="' + dayLabel(k) + ' 기록 지우기">지우기</button></b></div>';
+      return '<div class="cmp"><span>' + shortDate(k) + '</span><b>' + toInput(S.cold[k]) + ' <button type="button" class="linkbtn" data-cdel="' + k + '" aria-label="' + shortDate(k) + ' 기록 지우기">지우기</button></b></div>';
     }).join('') + '</div>';
-    h += '<div class="times"><label for="coldDate">날짜</label><input type="date" id="coldDate" value="' + todayKey() + '"><label for="coldTimeIn">시각</label><input type="time" id="coldTimeIn"><button type="button" class="reset" id="coldAdd">기록 추가</button></div>';
     box.innerHTML = h;
   }
 
-  /* ---- 점장님 전달 사항 ---- */
+  /* ==== 13. 점장님 전달 사항 ==== */
   function renderNotices() {
     const box = document.getElementById('noticeList');
     if (!box) return;
@@ -704,8 +751,7 @@
     if (e.key === 'Enter' && !e.isComposing && e.target.id === 'noticeIn') { e.preventDefault(); addNotice(); }
   });
 
-  /* ---- 지난 근무와 재고 비교 ---- */
-  function dayLabel(key) { const p = key.split('-'); return Number(p[1]) + '/' + Number(p[2]) + ' (' + DAYS[keyDow(key)] + ')'; }
+  /* ==== 14. 지난 근무와 재고 비교 ==== */
   function prevRecord() {
     const tk = todayKey();
     let best = null;
@@ -719,7 +765,7 @@
     const box = document.getElementById('compare');
     if (!box) return;
     const pv = prevRecord();
-    const h = '<div class="sh"><h2>지난 근무와 비교</h2><span class="tot">' + (pv ? dayLabel(pv.k) + ' 기록' : '') + '</span></div>';
+    const h = '<div class="sh"><h2>지난 근무와 비교</h2><span class="tot">' + (pv ? shortDate(pv.k) + ' 기록' : '') + '</span></div>';
     if (!pv) { box.innerHTML = h + '<p class="none">비교할 지난 기록이 없어요. 오늘 글을 복사해 두면 다음 근무부터 비교해 줘요.</p>'; return; }
     const rd = !!(S.readNext && S.readNext[pv.k]);
     const pnHtml = pv.r.next ? '<div class="pnote"><b>지난 근무자가 남긴 인수인계</b><p>' + esc(pv.r.next).replace(/\n/g, '<br>') + '</p>' +
@@ -741,7 +787,7 @@
     box.innerHTML = h + pnHtml + (rows ? '<div class="cmps">' + rows + '</div>' : '<p class="none">동전과 상품권 재고가 지난 근무와 같아요.</p>') + flags;
   }
 
-  /* ---- 지금 근무: 남은 시간과 번 돈 ---- */
+  /* ==== 15. 지금 근무: 남은 시간과 번 돈 ==== */
   let liveHint = null;
   function nowMin() { const d = new Date(); return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60 + (d.getHours() < 5 ? 1440 : 0); }
   function tick() {
@@ -790,7 +836,7 @@
     }
   }
 
-  /* ---- 달 근무시간과 급여 ---- */
+  /* ==== 16. 달력 탭: 근무시간과 급여 ==== */
   function monthStats() {
     const days = new Date(calY, calM + 1, 0).getDate(), tk = todayKey(), nm = nowMin();
     let cnt = 0, total = 0, done = 0;
@@ -830,7 +876,7 @@
     else if (id === 'repFuture') { S.repFuture = e.target.checked; save(); updateReport(); }
   });
 
-  /* ---- 점장님께 보내는 월 근무시간 보고 ---- */
+  /* ==== 17. 달력 탭: 월 근무시간 보고 ==== */
   function monthReport() {
     const days = new Date(calY, calM + 1, 0).getDate(), tk = todayKey(), lines = [];
     let total = 0;
@@ -867,6 +913,7 @@
     updateReport();
   }
 
+  /* ==== 18. 달력 탭: 달력과 날짜별 기록 ==== */
   let calY, calM, calSel, delArmed = false, delTimer;
   (function () { const d = shiftDate(); calY = d.getFullYear(); calM = d.getMonth(); calSel = ymd(d); })();
 
@@ -898,7 +945,7 @@
     renderColdSheet();
   }
 
-  /* ---- 인수인계 탭 맨 위: 이번 주 한 줄 ---- */
+  /* 인수인계 탭 맨 위: 이번 주 한 줄 */
   function renderWeek() {
     const box = document.getElementById('weekStrip');
     if (!box) return;
@@ -907,8 +954,7 @@
     let h = '';
     for (let i = 0; i < 7; i++) {
       const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i), k = ymd(d), sh = shiftOn(k);
-      let ph = false;
-      try { ph = PH.some(function (x) { return x.d === k; }); } catch (err) {}
+      const ph = PH.some(function (x) { return x.d === k; });
       const has = !!S.history[k];
       let cls = 'wd' + (sh ? ' work' : '') + (k === tk ? ' today' : '');
       const mark = has ? 'rec' : (sh && k < tk ? 'miss' : 'none');
@@ -917,45 +963,6 @@
     }
     box.innerHTML = h;
   }
-  document.getElementById('repChips').addEventListener('change', function (e) {
-    const b = e.target.closest('[data-rep]');
-    if (!b) return;
-    setRep(b.dataset.rep, b.checked);
-    refresh();
-  });
-  function phkSaved(msg) { save(); renderSettings(); renderPhotos(); try { renderDetail(); } catch (err) {} const st = document.getElementById('setStatus'); if (st) st.textContent = msg; }
-  document.getElementById('setBox').addEventListener('change', function (e) {
-    const t = e.target;
-    if (t.dataset.pkt !== undefined) { const v = t.value.trim(); if (v) S.cfg.phk[Number(t.dataset.pkt)].t = v.slice(0, 30); phkSaved('사진 칸 이름을 바꿨어요.'); return; }
-    if (t.dataset.pkm !== undefined) { S.cfg.phk[Number(t.dataset.pkm)].m = t.value.trim().slice(0, 300); phkSaved('멘트를 바꿨어요.'); return; }
-    if (t.dataset.pkw !== undefined) { S.cfg.phk[Number(t.dataset.pkw)].w = t.checked; phkSaved(t.checked ? '이 칸은 인수인계 보내기로 보고 글과 함께 보내요.' : '이 칸은 사진 칸에서 따로 보내요.'); }
-  });
-  document.getElementById('setBox').addEventListener('click', function (e) {
-    const b = e.target.closest('button');
-    if (!b) return;
-    if (b.dataset.pkmv) {
-      const p = b.dataset.pkmv.split(':'), i = Number(p[0]), j = i + Number(p[1]), L = S.cfg.phk;
-      if (j < 0 || j >= L.length) return;
-      const x = L[i]; L[i] = L[j]; L[j] = x;
-      phkSaved('순서를 바꿨어요.');
-    } else if (b.dataset.pkdel) {
-      if (S.cfg.phk.length < 2) return;
-      const K = S.cfg.phk.splice(Number(b.dataset.pkdel), 1)[0];
-      phkSaved(K.t + ' 칸을 뺐어요. 오늘 올린 사진은 기타(없으면 첫 칸)로 옮겨 보여요.');
-    } else if (b.id === 'pkAdd') {
-      const t = document.getElementById('pkT').value.trim(), m = document.getElementById('pkM').value.trim();
-      if (!t) { const st = document.getElementById('setStatus'); if (st) st.textContent = '사진 칸 이름을 넣어 주세요.'; return; }
-      S.cfg.phk.push({ k: 'k' + Date.now(), t: t.slice(0, 30), m: m.slice(0, 300) });
-      phkSaved(t + ' 칸을 추가했어요.');
-    }
-  });
-  document.getElementById('setBox').addEventListener('change', function (e) {
-    const b = e.target.closest('[data-rep]');
-    if (!b) return;
-    setRep(b.dataset.rep, b.checked);
-    save(); refresh();
-    const st = document.getElementById('setStatus'); if (st) st.textContent = '보고 글 항목을 바꿨어요.';
-  });
   document.getElementById('weekStrip').addEventListener('click', function (e) {
     const b = e.target.closest('[data-wday]');
     if (!b) return;
@@ -985,7 +992,7 @@
     const dayPh = PH.filter(function (x) { return x.d === calSel; }).sort(function (x, y) { return x.at - y.at; });
     if (dayPh.length) {
       h += '<div class="edit"><h3>그날 올린 사진 ' + dayPh.length + '장</h3>';
-      PHL().forEach(function (K) {
+      photoKinds().forEach(function (K) {
         const ls = dayPh.filter(function (x) { return phKind(x) === K.k; });
         if (!ls.length) return;
         h += '<p class="phcap">' + K.t + ' ' + ls.length + '장</p><div class="phgrid">' + ls.map(function (x) { return '<div class="ph"><img src="' + phUrl(x) + '" alt="' + shortDate(x.d) + ' ' + K.t + '" data-phview="' + x.id + '"></div>'; }).join('') + '</div>';
@@ -1031,51 +1038,24 @@
       if (sb) sb.focus();
     } else if (b.id === 'recCopy') {
       const r = S.history[calSel];
-      if (!r) return;
-      const fb = function () {
-        const pre = document.getElementById('recText'), rg = document.createRange();
-        rg.selectNodeContents(pre);
-        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
-        say('글이 선택됐어요. 길게 눌러 복사하세요.');
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(r.text).then(function () { say('복사했어요.'); }, fb);
-      else fb();
+      if (r) copyOrSelect(r.text, document.getElementById('recText'), '복사했어요.');
     } else if (b.dataset.cdel) {
       const ck = b.dataset.cdel;
       delete S.cold[ck];
       if (S.tasks.d === ck) S.tasks.time = '';
       save(); renderColdSheet(); renderTasks(); refresh();
-    } else if (b.id === 'coldAdd') {
-      const dv = document.getElementById('coldDate').value, tv = document.getElementById('coldTimeIn').value;
-      if (!dv || !tv) { say('날짜와 시각을 모두 넣어 주세요.'); return; }
-      const cm = coldMin(tv);
-      S.cold[dv] = cm;
-      if (S.tasks.d === dv) S.tasks.time = toInput(cm);
-      save(); renderColdSheet(); renderTasks(); refresh();
-      say('도착 시각을 기록했어요.');
     } else if (b.dataset.ov) {
       if (b.dataset.ov === 'off') S.ov[calSel] = { off: true };
       else if (b.dataset.ov === 'reset') delete S.ov[calSel];
       else {
-        const sv = document.getElementById('ovS').value, ev = document.getElementById('ovE').value;
-        if (!sv || !ev) { say('시작과 끝 시각을 넣어 주세요.'); return; }
-        const s1 = Number(sv.slice(0, 2)) * 60 + Number(sv.slice(3, 5));
-        let e1 = Number(ev.slice(0, 2)) * 60 + Number(ev.slice(3, 5));
-        if (e1 <= s1) e1 += 1440;
-        S.ov[calSel] = { s: s1, e: e1 };
+        const sh = shiftFromInputs(document.getElementById('ovS').value, document.getElementById('ovE').value);
+        if (!sh) { say('시작과 끝 시각을 넣어 주세요.'); return; }
+        S.ov[calSel] = sh;
       }
       save(); renderCal(); renderTasks(); tick();
       say('근무를 바꿨어요.');
     } else if (b.id === 'repCopy') {
-      const rt = monthReport();
-      const fb2 = function () {
-        const pre = document.getElementById('repText'), rg2 = document.createRange();
-        rg2.selectNodeContents(pre);
-        const sel2 = window.getSelection(); sel2.removeAllRanges(); sel2.addRange(rg2);
-        say('글이 선택됐어요. 길게 눌러 복사하세요.');
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(rt).then(function () { say('보고 글을 복사했어요. 카톡에 붙여넣으세요.'); }, fb2);
-      else fb2();
+      copyOrSelect(monthReport(), document.getElementById('repText'), '보고 글을 복사했어요. 카톡에 붙여넣으세요.');
     } else if (b.id === 'recDel') {
       if (!delArmed) {
         delArmed = true; b.classList.add('armed'); b.textContent = '한 번 더 누르면 지워요';
@@ -1086,13 +1066,12 @@
     }
   });
 
+  /* ==== 19. 백업과 복원 ==== */
   const bkBox = document.getElementById('bkBox');
   document.getElementById('bkCopy').addEventListener('click', function () {
     const j = JSON.stringify({ v: 4, history: S.history, ov: S.ov, wage: S.wage, notices: S.notices, manual: S.manual, readNext: S.readNext, week: S.week, cfg: S.cfg, exp: S.exp, expCfg: { times: S.expCfg.times }, me: S.me, repFuture: S.repFuture, cold: S.cold, boxes: S.boxes, coldEnd: S.coldEnd });
     bkBox.value = j;
-    const fb = function () { bkBox.focus(); bkBox.select(); say('백업 글이 선택됐어요. 길게 눌러 복사하세요.'); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(j).then(function () { say('백업을 복사했어요. 메모장이나 카톡 나에게 보내기에 붙여넣어 두세요.'); }, fb);
-    else fb();
+    copyOrSelect(j, bkBox, '백업을 복사했어요. 메모장이나 카톡 나에게 보내기에 붙여넣어 두세요.');
   });
   document.getElementById('bkRestore').addEventListener('click', function () {
     try {
@@ -1101,7 +1080,7 @@
       if (!o || typeof o.history !== 'object' || !o.history) throw new Error('bad');
       Object.keys(o.history).forEach(function (k) {
         const r = o.history[k];
-        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && r && typeof r.text === 'string') {
+        if (isDateKey(k) && r && typeof r.text === 'string') {
           S.history[k] = { text: r.text, at: Number(r.at) || 0 };
           ['coins', 'gift', 'sold'].forEach(function (f) {
             if (Array.isArray(r[f])) S.history[k][f] = r[f].map(function (x) { return Number(x) || 0; });
@@ -1112,25 +1091,14 @@
       if (o.ov && typeof o.ov === 'object') {
         Object.keys(o.ov).forEach(function (k) {
           const v = o.ov[k];
-          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && v && (v.off === true || (typeof v.s === 'number' && typeof v.e === 'number'))) S.ov[k] = v.off ? { off: true } : { s: v.s, e: v.e };
+          if (isDateKey(k) && v && (v.off === true || (typeof v.s === 'number' && typeof v.e === 'number'))) S.ov[k] = v.off ? { off: true } : { s: v.s, e: v.e };
         });
       }
       if (typeof o.wage === 'number' && o.wage > 0) S.wage = o.wage;
-      if (o.cold && typeof o.cold === 'object') {
-        Object.keys(o.cold).forEach(function (k) {
-          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof o.cold[k] === 'number') S.cold[k] = o.cold[k];
-        });
-      }
-      if (o.coldEnd && typeof o.coldEnd === 'object') {
-        Object.keys(o.coldEnd).forEach(function (k) {
-          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof o.coldEnd[k] === 'number') S.coldEnd[k] = o.coldEnd[k];
-        });
-      }
-      if (o.boxes && typeof o.boxes === 'object') {
-        Object.keys(o.boxes).forEach(function (k) {
-          if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof o.boxes[k] === 'number' && o.boxes[k] >= 0) S.boxes[k] = o.boxes[k];
-        });
-      }
+      ['cold', 'coldEnd', 'boxes'].forEach(function (f) {
+        if (!o[f] || typeof o[f] !== 'object') return;
+        Object.keys(o[f]).forEach(function (k) { if (isDateKey(k) && typeof o[f][k] === 'number' && o[f][k] >= 0) S[f][k] = o[f][k]; });
+      });
       if (o.me && typeof o.me.name === 'string') S.me = { name: o.me.name, no: String(o.me.no || '') };
       if (typeof o.repFuture === 'boolean') S.repFuture = o.repFuture;
       if (Array.isArray(o.notices)) {
@@ -1141,7 +1109,7 @@
       }
       if (o.readNext && typeof o.readNext === 'object') S.readNext = o.readNext;
       if (Array.isArray(o.exp)) {
-        S.exp = o.exp.filter(function (x) { return x && typeof x.n === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.d || ''); }).map(function (x, k) {
+        S.exp = o.exp.filter(function (x) { return x && typeof x.n === 'string' && isDateKey(x.d || ''); }).map(function (x, k) {
           return { id: String(x.id || 'e' + k), n: x.n, d: x.d, t: typeof x.t === 'string' ? x.t : '', in: typeof x.in === 'string' ? x.in : '', q: typeof x.q === 'string' ? x.q : '', chk: Array.isArray(x.chk) ? x.chk.filter(function (m) { return typeof m === 'number'; }) : [], done: !!x.done };
         });
       }
@@ -1155,20 +1123,7 @@
           if (/^[0-6]$/.test(k) && w && typeof w.s === 'number' && typeof w.e === 'number') S.week[k] = { s: w.s, e: w.e };
         });
       } else if (o.v !== undefined && !o.week) { S.week = JSON.parse(JSON.stringify(LEGACY_WEEK)); }
-      if (o.cfg && typeof o.cfg === 'object' && Array.isArray(o.cfg.bags) && Array.isArray(o.cfg.stickers)) {
-        S.cfg = {
-          hide: (o.cfg.hide && typeof o.cfg.hide === 'object') ? o.cfg.hide : {},
-          bags: o.cfg.bags.map(String),
-          stickers: o.cfg.stickers.map(Number).filter(Boolean),
-          phk: phkClean(o.cfg.phk), rep: (o.cfg.rep && typeof o.cfg.rep === 'object') ? o.cfg.rep : {},
-          custom: (Array.isArray(o.cfg.custom) ? o.cfg.custom : []).filter(function (c) { return c && typeof c.t === 'string' && Array.isArray(c.items); }).map(function (c, k) { return { id: String(c.id || 'c' + k), t: c.t, items: c.items.map(String) }; })
-        };
-        applyCfg(S.cfg);
-        S.bags = BAGS.map(function () { return 0; });
-        S.stickers = STICKERS.map(function () { return 0; });
-        S.cc = {};
-        build(); refresh();
-      }
+      if (isCfg(o.cfg)) { useCfg(cleanCfg(o.cfg, false)); build(); refresh(); }
       save(); renderCal(); renderNotices(); renderManual(); renderExp(); applyTabs(); tick();
       say(n + '일치 기록과 설정을 불러왔어요.');
     } catch (err) {
@@ -1176,10 +1131,8 @@
     }
   });
 
-  const tabR = document.getElementById('tab-report'), tabC = document.getElementById('tab-cal'), tabM = document.getElementById('tab-man'), tabS = document.getElementById('tab-set'), tabE = document.getElementById('tab-exp');
-  /* ---- 업무 매뉴얼 ---- */
+  /* ==== 20. 매뉴얼 탭 ==== */
   let manEdit = -1;
-  function manSay(m) { document.getElementById('manStatus').textContent = m; }
   function renderManual() {
     const box = document.getElementById('manualBox');
     if (!box) return;
@@ -1211,8 +1164,8 @@
       S.manual.splice(Number(b.dataset.mdel), 1); manEdit = -1; save(); renderManual();
     }
   });
-  /* ---- 사진 (IndexedDB에 줄여서 저장) ---- */
-  let PH = [], phDb = null, phOk = true;
+  /* ==== 21. 사진 (IndexedDB에 줄여서 저장) ==== */
+  let phDb = null, phOk = true;
   const phUrls = {};
   function phUrl(rec) { if (!phUrls[rec.id]) phUrls[rec.id] = URL.createObjectURL(rec.blob); return phUrls[rec.id]; }
   function phOpen() {
@@ -1252,22 +1205,23 @@
   }
   let phMsg = '';
   function phSay(m) { phMsg = m; const e = document.getElementById('phStatus'); if (e) e.textContent = m; }
-  function PHL() { return S.cfg.phk; }
-  function phF(K) { return K ? K.t.replace(/\s*사진$/, '').replace(/[\\/:*?"<>|\s]+/g, '') || '사진' : '사진'; }
+  /* 사진 칸 목록 {k: 키, t: 이름, m: 같이 보낼 멘트, w: 인수인계 보내기에 넣기} */
+  function photoKinds() { return S.cfg.phk; }
+  function photoTag(K) { return K ? K.t.replace(/\s*사진$/, '').replace(/[\\/:*?"<>|\s]+/g, '') || '사진' : '사진'; }
   function phKind(x) {
-    const L = PHL(), k = x.k || 'etc';
+    const L = photoKinds(), k = x.k || 'etc';
     if (L.some(function (K) { return K.k === k; })) return k;
     return L.some(function (K) { return K.k === 'etc'; }) ? 'etc' : L[0].k;
   }
   function phToday(k) { return PH.filter(function (x) { return x.d === todayKey() && phKind(x) === k; }).sort(function (a, b) { return a.at - b.at; }); }
   function renderPhotos() {
-    try { sendLabel(); } catch (err) {}
+    sendLabel();
     const box = document.getElementById('photoBox');
     if (!box) return;
     const total = PH.filter(function (x) { return x.d === todayKey(); }).length;
     let h = '<div class="sh"><h2>사진</h2><span class="tot">' + (total ? total + '장' : '') + '</span></div>' +
       '<p class="none">점장님께 보낼 사진을 종류별로 올려 두는 곳이에요. 올리면 자동으로 작게 줄여 저장해요.</p>';
-    PHL().forEach(function (K) {
+    photoKinds().forEach(function (K) {
       const today = phToday(K.k);
       h += '<div class="phkind"><h3>' + esc(K.t) + (today.length ? ' <span class="tot">' + today.length + '장</span>' : '') + '</h3>' +
         (K.m ? '<p class="phment">“' + esc(K.m) + '”</p>' : '') +
@@ -1294,7 +1248,7 @@
     });
     chain.then(function () {
       renderPhotos();
-      try { renderDetail(); } catch (err) {}
+      renderDetail();
       phSay(fail ? fail + '장은 올리지 못했어요.' : list.length + '장 올렸어요.');
     });
   }
@@ -1303,37 +1257,15 @@
     if (phUrls[id]) { URL.revokeObjectURL(phUrls[id]); delete phUrls[id]; }
     phTx('readwrite', function (st) { return st.delete(id); });
     renderPhotos();
-    try { renderDetail(); } catch (err) {}
+    renderDetail();
   }
   const PH_GROUP = 10;
-  function phShare(kind, start) {
-    const today = phToday(kind);
-    const KF = PHL().filter(function (K) { return K.k === kind; })[0];
-    const part = today.slice(start, start + PH_GROUP);
-    const files = part.map(function (x, i) { return new File([x.blob], todayKey() + '_' + phF(KF) + '_' + (start + i + 1) + '.jpg', { type: 'image/jpeg' }); });
-    if (!navigator.share) { phSay('이 브라우저는 바로 보내기를 지원하지 않아요. 사진을 눌러 크게 연 뒤 길게 눌러 저장하고 카톡에서 보내 주세요.'); return; }
-    try {
-      if (navigator.canShare && !navigator.canShare({ files: files })) {
-        phSay('이 브라우저는 사진 보내기를 지원하지 않아요. 사진을 눌러 크게 연 뒤 길게 눌러 저장하고 카톡에서 보내 주세요.');
-        return;
-      }
-      navigator.share({ files: files }).then(function () {
-        phSay((start + 1) + '~' + (start + part.length) + '번 사진을 보냈어요.');
-      }).catch(function (err) {
-        if (err && err.name === 'AbortError') { phSay('보내기를 취소했어요.'); return; }
-        phSay('보내지 못했어요 (' + (err && err.name ? err.name : '오류') + '). 사진 수를 줄이거나, 공유가 막힌 화면일 수 있어요. 주소창에 직접 연 페이지(github.io)에서 다시 눌러 보세요.');
-      });
-    } catch (err) {
-      phSay('보내지 못했어요 (' + (err && err.name ? err.name : '오류') + ').');
-    }
-  }
-  /* ---- 사진·글 순서대로 보내기: 누를 때마다 다음 묶음을 공유해요 ---- */
-  /* ---- 단계별 보내기: 누를 때마다 다음 단계(멘트 → 사진 10장씩 → 보고 글)를 공유해요 ----
-     scope 'final' = 아래 막대 버튼(맨 마지막에 보내는 칸 + 보고 글), 그 밖에는 사진 칸 하나 */
+  /* ==== 22. 단계별 보내기 (멘트 → 사진 10장씩 → 보고 글) ==== */
+  /* scope 'final' = 아래 막대의 인수인계 보내기, 그 밖에는 사진 칸 하나의 키 */
   let sendQ = null, sendIdx = 0, sendSig = '', sendScope = '', sendTimer;
   function sendPhotos() {
     const out = [];
-    PHL().forEach(function (K) { if (K.w) phToday(K.k).forEach(function (x) { out.push(x); }); });
+    photoKinds().forEach(function (K) { if (K.w) phToday(K.k).forEach(function (x) { out.push(x); }); });
     return out;
   }
   function kindSteps(K) {
@@ -1344,12 +1276,12 @@
     return steps;
   }
   function scopeSig(scope) {
-    const Ks = PHL().filter(function (K) { return scope === 'final' ? K.w : K.k === scope; });
+    const Ks = photoKinds().filter(function (K) { return scope === 'final' ? K.w : K.k === scope; });
     return scope + '|' + Ks.map(function (K) { return K.k + K.m + phToday(K.k).map(function (x) { return x.id; }).join(','); }).join(';');
   }
   function buildQ(scope) {
     let q = [];
-    PHL().forEach(function (K) { if (scope === 'final' ? K.w : K.k === scope) q = q.concat(kindSteps(K)); });
+    photoKinds().forEach(function (K) { if (scope === 'final' ? K.w : K.k === scope) q = q.concat(kindSteps(K)); });
     if (scope === 'final') q.push({ kind: 'text' });
     return q;
   }
@@ -1377,19 +1309,15 @@
     if (!aq) return (K.m ? '멘트·사진 보내기' : '사진 보내기') + (q.length > 1 ? ' (' + q.length + '단계)' : '');
     return '다음: ' + stepName(q[sendIdx]) + ' (' + (sendIdx + 1) + '/' + q.length + ')';
   }
-  function sendReset() { sendQ = null; sendIdx = 0; sendScope = ''; sendLabel(); try { renderPhotos(); } catch (err) {} }
+  function sendReset() { sendQ = null; sendIdx = 0; sendScope = ''; sendLabel(); renderPhotos(); }
   function sendSay(m) { if (sendScope === 'final' || !sendScope) say(m); else phSay(m); }
   function sendDone(msg) {
     sendIdx++;
     if (sendIdx >= sendQ.length) { const sc = sendScope; sendReset(); (sc === 'final' ? say : phSay)((msg ? msg + ' ' : '') + '모두 보냈어요.'); return; }
     sendSay((msg ? msg + ' ' : '') + '다음 버튼을 눌러 이어서 보내요.');
-    sendLabel(); try { renderPhotos(); } catch (err) {}
+    sendLabel(); renderPhotos();
     clearTimeout(sendTimer);
     sendTimer = setTimeout(sendReset, 10 * 60 * 1000);
-  }
-  function copyText(t) {
-    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(t).then(function () { return true; }, function () { return false; });
-    return Promise.resolve(false);
   }
   function sendStep(scope) {
     if (!activeQ(scope)) { sendQ = buildQ(scope); sendIdx = 0; sendScope = scope; sendSig = scopeSig(scope); }
@@ -1415,7 +1343,7 @@
       });
       return;
     }
-    const files = it.list.map(function (x, i) { return new File([x.blob], todayKey() + '_' + phF(it.K) + '_' + (it.a + i) + '.jpg', { type: 'image/jpeg' }); });
+    const files = it.list.map(function (x, i) { return new File([x.blob], todayKey() + '_' + photoTag(it.K) + '_' + (it.a + i) + '.jpg', { type: 'image/jpeg' }); });
     if (!navigator.share || (navigator.canShare && !navigator.canShare({ files: files }))) {
       sendSay('이 브라우저는 사진 바로 보내기를 지원하지 않아요. 사진을 눌러 크게 연 뒤 길게 눌러 저장해서 보내 주세요.');
       sendDone(''); return;
@@ -1431,15 +1359,6 @@
     if (b) sendStep(b.dataset.kgo);
   });
 
-  document.addEventListener('click', function (e) {
-    const mb = e.target.closest('[data-phment]');
-    if (!mb) return;
-    const K = PHL().filter(function (x) { return x.k === mb.dataset.phment; })[0];
-    if (!K || !K.m) return;
-    copyText(K.m);
-    if (navigator.share) navigator.share({ text: K.m }).then(function () { phSay('멘트를 보냈어요.'); }, function (err) { phSay(err && err.name === 'AbortError' ? '취소했어요. 멘트는 복사돼 있어요.' : '멘트를 복사했어요. 카톡에 붙여넣어 주세요.'); });
-    else phSay('멘트를 복사했어요. 카톡에 붙여넣어 주세요.');
-  });
   document.addEventListener('click', function (e) {
     const im = e.target.closest('img[data-phview]');
     if (im) {
@@ -1461,11 +1380,11 @@
         return true;
       });
       renderPhotos();
-      if (typeof renderDetail === 'function' && calSel) { try { renderDetail(); } catch (err) {} }
-      try { renderWeek(); } catch (err) {}
+      renderDetail();
+      renderWeek();
     });
   });
-  /* ---- 소비기한 관리 ---- */
+  /* ==== 23. 소비기한 탭 ==== */
   const EXG = ['지난 상품 · 폐기 대상', '오늘까지', '내일까지', '3일 이내', '그 이후'];
   function pdate(key) { const p = key.split('-'); return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])); }
   function expDays(it) { return Math.round((pdate(it.d) - pdate(todayKey())) / 86400000); }
@@ -1475,9 +1394,7 @@
   }
   function expGroup(it) { const d = expDays(it); return d < 0 ? 0 : d === 0 ? 1 : d === 1 ? 2 : d <= 3 ? 3 : 4; }
   function checkedToday(it) { return (it.chk || []).some(function (ms) { return ymd(new Date(ms - 5 * 3600000)) === todayKey(); }); }
-  function shortDate(key) { return Number(key.split('-')[1]) + '/' + Number(key.split('-')[2]) + ' (' + DAYS[keyDow(key)] + ')'; }
   function hhmm(ms) { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
-  function expSay(m) { document.getElementById('expStatus').textContent = m; }
   function expItemHtml(it, g) {
     const d = expDays(it);
     let badge = d < 0 ? '기한 ' + (-d) + '일 지남' : d === 0 ? '오늘' : d === 1 ? '내일' : 'D-' + d;
@@ -1593,8 +1510,7 @@
     document.getElementById('exDate').value = todayKey();
     document.getElementById('exIn').value = todayKey();
   }
-  /* ---- 설정: 항목 켜고 끄기, 규격 고치기, 직접 만드는 항목 ---- */
-  function setSay(m) { document.getElementById('setStatus').textContent = m; }
+  /* ==== 24. 설정 탭 ==== */
   function renderSettings() {
     const box = document.getElementById('setBox');
     if (!box) return;
@@ -1641,7 +1557,7 @@
       }).join('') +
       '<div class="mform"><input class="rowin" id="pkT" placeholder="새 사진 칸 이름 (예: 매대 사진)" aria-label="새 사진 칸 이름" autocomplete="off"><input class="rowin" id="pkM" placeholder="같이 보낼 멘트 (선택)" aria-label="새 사진 칸 멘트" autocomplete="off">' +
       '<div class="recbtns"><button type="button" class="reset" id="pkAdd">사진 칸 추가</button></div></div></div>';
-    h += '<div class="setgrp" id="repSet"><h3>보고 글에 넣을 항목</h3><p class="none">체크한 항목만 카톡용 글에 들어가요. 화면에서는 그대로 쓸 수 있어요. 인수인계 화면의 체크박스 칸과 미리보기는 위 "보이는 항목"에서 빼거나 다시 넣을 수 있어요.</p>' + repChecks() + '</div>';
+    h += '<div class="setgrp" id="repSet"><h3>보고 글에 넣을 항목</h3><p class="none">체크한 항목만 카톡용 글에 들어가요. 화면에서는 그대로 쓸 수 있어요.</p>' + repChecks() + '</div>';
     box.innerHTML = h;
     foldSettings();
   }
@@ -1687,14 +1603,19 @@
     const on1 = row.querySelector('[data-wk]').checked, a = row.querySelector('[data-wks]'), z = row.querySelector('[data-wke]');
     a.disabled = z.disabled = !on1;
     if (!on1) delete S.week[dw];
-    else if (a.value && z.value) {
-      const m1 = Number(a.value.slice(0, 2)) * 60 + Number(a.value.slice(3, 5)), m2 = Number(z.value.slice(0, 2)) * 60 + Number(z.value.slice(3, 5));
-      S.week[dw] = { s: m1, e: m2 <= m1 ? m2 + 1440 : m2 };
+    else {
+      const sh = shiftFromInputs(a.value, z.value);
+      if (sh) S.week[dw] = sh;
     }
     save(); tick(); setT('shift', shiftText()); setSay('정기 근무를 저장했어요.');
   }
+  function phkSaved(msg) { save(); renderSettings(); renderPhotos(); renderDetail(); setSay(msg); }
   document.getElementById('view-set').addEventListener('change', function (e) {
-    const d = e.target.dataset;
+    const t = e.target, d = t.dataset;
+    if (d.rep !== undefined) { setRep(d.rep, t.checked); save(); refresh(); setSay('보고 글 항목을 바꿨어요.'); return; }
+    if (d.pkt !== undefined) { const v = t.value.trim(); if (v) S.cfg.phk[Number(d.pkt)].t = v.slice(0, 30); phkSaved('사진 칸 이름을 바꿨어요.'); return; }
+    if (d.pkm !== undefined) { S.cfg.phk[Number(d.pkm)].m = t.value.trim().slice(0, 300); phkSaved('멘트를 바꿨어요.'); return; }
+    if (d.pkw !== undefined) { S.cfg.phk[Number(d.pkw)].w = t.checked; phkSaved(t.checked ? '이 칸은 인수인계 보내기로 보고 글과 함께 보내요.' : '이 칸은 사진 칸에서 따로 보내요.'); return; }
     if (d.wk !== undefined) { weekSave(d.wk); return; }
     if (d.wks !== undefined) { weekSave(d.wks); return; }
     if (d.wke !== undefined) { weekSave(d.wke); return; }
@@ -1710,14 +1631,27 @@
       if (!v) { e.target.value = c.items[i]; setSay('지우려면 옆의 ×를 눌러 주세요.'); return; }
       c.items[i] = v; setSay('세부 항목을 고쳤어요.'); cfgChanged(); return;
     }
-    if (e.target.dataset.shide) {
-      if (e.target.checked) delete S.cfg.hide[e.target.dataset.shide]; else S.cfg.hide[e.target.dataset.shide] = true;
-      cfgChanged();
-    }
   });
   document.getElementById('view-set').addEventListener('click', function (e) {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.pkmv) {
+      const p = b.dataset.pkmv.split(':'), i = Number(p[0]), j = i + Number(p[1]), L = S.cfg.phk;
+      if (j < 0 || j >= L.length) return;
+      const x = L[i]; L[i] = L[j]; L[j] = x;
+      phkSaved('순서를 바꿨어요.'); return;
+    }
+    if (b.dataset.pkdel) {
+      if (S.cfg.phk.length < 2) return;
+      const K = S.cfg.phk.splice(Number(b.dataset.pkdel), 1)[0];
+      phkSaved(K.t + ' 칸을 뺐어요. 오늘 올린 사진은 기타(없으면 첫 칸)로 옮겨 보여요.'); return;
+    }
+    if (b.id === 'pkAdd') {
+      const t = document.getElementById('pkT').value.trim(), m = document.getElementById('pkM').value.trim();
+      if (!t) { setSay('사진 칸 이름을 넣어 주세요.'); return; }
+      S.cfg.phk.push({ k: 'k' + Date.now(), t: t.slice(0, 30), m: m.slice(0, 300) });
+      phkSaved(t + ' 칸을 추가했어요.'); return;
+    }
     if (b.dataset.shoff || b.dataset.shon) {
       if (b.dataset.shoff) S.cfg.hide[b.dataset.shoff] = true; else delete S.cfg.hide[b.dataset.shon];
       cfgChanged(); return;
@@ -1768,34 +1702,28 @@
       cfgChanged();
     }
   });
+  /* ==== 25. 탭 전환 ==== */
+  /* 탭 이름 → 열 때 다시 그릴 함수 */
+  const TABS = { report: null, cal: renderCal, man: renderManual, exp: renderExp, set: renderSettings };
   function showTab(which) {
-    const cal = which === 'cal', man = which === 'man', set = which === 'set', exp = which === 'exp';
-    document.getElementById('view-report').hidden = cal || man || set || exp;
-    document.getElementById('view-cal').hidden = !cal;
-    document.getElementById('view-man').hidden = !man;
-    document.getElementById('view-set').hidden = !set;
-    document.getElementById('view-exp').hidden = !exp;
-    document.querySelector('.bar').hidden = cal || man || set || exp;
-    tabR.setAttribute('aria-selected', String(!cal && !man && !set && !exp));
-    tabE.setAttribute('aria-selected', String(exp));
-    tabC.setAttribute('aria-selected', String(cal));
-    tabM.setAttribute('aria-selected', String(man));
-    tabS.setAttribute('aria-selected', String(set));
-    if (cal) renderCal();
-    if (man) renderManual();
-    if (set) renderSettings();
-    if (exp) renderExp();
+    Object.keys(TABS).forEach(function (k) {
+      document.getElementById('view-' + k).hidden = k !== which;
+      document.getElementById('tab-' + k).setAttribute('aria-selected', String(k === which));
+    });
+    document.querySelector('.bar').hidden = which !== 'report';
+    if (TABS[which]) TABS[which]();
     window.scrollTo(0, 0);
   }
-  tabR.addEventListener('click', function () { showTab('report'); });
-  tabC.addEventListener('click', function () { showTab('cal'); });
-  tabM.addEventListener('click', function () { showTab('man'); });
-  tabS.addEventListener('click', function () { showTab('set'); });
-  tabE.addEventListener('click', function () { showTab('exp'); });
-  function applyTabs() { tabE.hidden = !on('expiry'); if (!on('expiry') && tabE.getAttribute('aria-selected') === 'true') showTab('report'); }
+  Object.keys(TABS).forEach(function (k) {
+    document.getElementById('tab-' + k).addEventListener('click', function () { showTab(k); });
+  });
+  function applyTabs() {
+    const tabE = document.getElementById('tab-exp');
+    tabE.hidden = !on('expiry');
+    if (!on('expiry') && tabE.getAttribute('aria-selected') === 'true') showTab('report');
+  }
 
-
-  /* ---- 처음 설정 안내 ---- */
+  /* ==== 26. 처음 설정 안내 ==== */
   let wz = { name: '', no: '', days: [], s: '19:00', e: '00:00', open: false, msg: '' };
   function wzRead() {
     const g = function (id) { const e = document.getElementById(id); return e ? e.value : ''; };
@@ -1836,20 +1764,16 @@
     }
     if (b.id === 'wzStart') {
       const nm = document.getElementById('wzName').value.trim(), no = digits(document.getElementById('wzNo').value);
-      const s = document.getElementById('wzS').value, z = document.getElementById('wzE').value;
+      const sh = shiftFromInputs(document.getElementById('wzS').value, document.getElementById('wzE').value);
       S.me = { name: nm, no: no };
-      if (s && z) {
-        const m1 = Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5)), m2 = Number(z.slice(0, 2)) * 60 + Number(z.slice(3, 5));
-        document.querySelectorAll('#wzDays [aria-pressed="true"]').forEach(function (d) { S.week[d.dataset.wzd] = { s: m1, e: m2 <= m1 ? m2 + 1440 : m2 }; });
-      }
+      if (sh) document.querySelectorAll('#wzDays [aria-pressed="true"]').forEach(function (d) { S.week[d.dataset.wzd] = { s: sh.s, e: sh.e }; });
       S.onboarded = true;
       save(); build(); refresh(); tick(); renderCal();
       say('설정을 저장했어요. 설정 탭에서 언제든 바꿀 수 있어요.');
     }
   });
 
-  /* ---- 매장 설정 내보내기·가져오기 (시급·이름·기록은 넣지 않아요) ---- */
-  const SEC_IDS = SECTIONS.map(function (x) { return x[0]; });
+  /* ==== 27. 매장 설정 공유 (시급·이름·기록은 넣지 않아요) ==== */
   function storeConfigText() {
     return JSON.stringify({
       kind: 'cu-store-config', v: 1,
@@ -1862,18 +1786,8 @@
   function applyStoreConfig(txt) {
     let o;
     try { o = JSON.parse(txt); } catch (err) { return false; }
-    if (!o || o.kind !== 'cu-store-config' || !o.cfg || !Array.isArray(o.cfg.bags) || !Array.isArray(o.cfg.stickers)) return false;
-    const hide = {};
-    if (o.cfg.hide && typeof o.cfg.hide === 'object') Object.keys(o.cfg.hide).forEach(function (k) { if (SEC_IDS.indexOf(k) >= 0 && o.cfg.hide[k]) hide[k] = true; });
-    S.cfg = {
-      hide: hide,
-      bags: o.cfg.bags.map(function (b) { return String(b).slice(0, 12); }).filter(Boolean).slice(0, 30),
-      stickers: o.cfg.stickers.map(Number).filter(function (v) { return v > 0 && v < 1e7; }).slice(0, 30),
-      phk: phkClean(o.cfg.phk),
-      custom: (Array.isArray(o.cfg.custom) ? o.cfg.custom : []).filter(function (c) { return c && typeof c.t === 'string' && Array.isArray(c.items); }).slice(0, 20).map(function (c, k) {
-        return { id: 'c' + Date.now() + k, t: c.t.slice(0, 40), items: c.items.map(function (x) { return String(x).slice(0, 40); }).filter(Boolean).slice(0, 30) };
-      })
-    };
+    if (!o || o.kind !== 'cu-store-config' || !isCfg(o.cfg)) return false;
+    const cfg = cleanCfg(o.cfg, true);
     if (Array.isArray(o.manual)) {
       S.manual = o.manual.filter(function (x) { return x && typeof x.t === 'string' && typeof x.b === 'string'; }).slice(0, 100).map(function (x) { return { t: x.t.slice(0, 80), b: x.b.slice(0, 5000) }; });
     }
@@ -1882,37 +1796,32 @@
       S.notices = o.notices.filter(function (x) { return x && typeof x.t === 'string'; }).slice(0, 50).map(function (x) { return { t: x.t.slice(0, 200), done: false, pin: true }; }).concat(keep);
     }
     if (Array.isArray(o.expTimes)) S.expCfg.times = o.expTimes.filter(function (t) { return /^\d{2}:\d{2}$/.test(t); }).slice(0, 8);
-    applyCfg(S.cfg);
-    S.bags = BAGS.map(function () { return 0; });
-    S.stickers = STICKERS.map(function () { return 0; });
-    S.cc = {};
-    save(); build(); refresh(); renderNotices(); renderManual(); renderExp(); try { renderSettings(); } catch (err) {} applyTabs();
+    useCfg(cfg);
+    save(); build(); refresh(); renderNotices(); renderManual(); renderExp(); renderSettings(); applyTabs();
     return true;
   }
   (function () {
-    const box = document.getElementById('shareTxt'), st = document.getElementById('shareStatus');
+    const box = document.getElementById('shareTxt');
     document.getElementById('shareVer').textContent = '앱 버전 ' + APP_VERSION;
     document.getElementById('shareCopy').addEventListener('click', function () {
       const j = storeConfigText();
       box.value = j;
-      const fb = function () { box.focus(); box.select(); st.textContent = '글이 선택됐어요. 길게 눌러 복사하세요.'; };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(j).then(function () { st.textContent = '매장 설정을 복사했어요. 동료에게 카톡으로 보내 주세요. 시급과 개인 기록은 들어 있지 않아요.'; }, fb);
-      else fb();
+      copyOrSelect(j, box, '매장 설정을 복사했어요. 동료에게 카톡으로 보내 주세요. 시급과 개인 기록은 들어 있지 않아요.', shareSay);
     });
     document.getElementById('shareApply').addEventListener('click', function () {
-      st.textContent = applyStoreConfig(box.value) ? '매장 설정을 가져왔어요. 매뉴얼, 항목, 봉투·스티커 규격이 바뀌었어요.' : '읽지 못했어요. 받은 글 전체를 붙여넣었는지 확인하세요.';
+      shareSay(applyStoreConfig(box.value) ? '매장 설정을 가져왔어요. 매뉴얼, 항목, 봉투·스티커 규격이 바뀌었어요.' : '읽지 못했어요. 받은 글 전체를 붙여넣었는지 확인하세요.');
     });
   })();
 
-  /* ---- 칸마다 붙는 짧은 도움말(?) ---- */
+  /* ==== 28. 칸마다 붙는 도움말(?) ==== */
   const HELP = {
     '지금 근무': '설정한 정기 근무 시간으로 남은 시간과 오늘 번 돈(세전 대략)을 보여 줘요. 시급은 달력 탭에서 넣어요.',
     '점장님 전달 사항': '점장님께 들은 일을 한 줄씩 적어 둬요. 📌를 누르면 고정돼서 다음 근무에도 남고, 체크하면 완료로 표시돼요.',
-    '오늘 할 일': '시간이 되면 "지금", 지나면 "시간 지남"으로 바뀌어요. 저온 물류는 도착·완료 시각과 정리한 박스 수를 적어 두면 평균을 알려 줘요. 이 내용은 보고 글에 들어가지 않아요.',
+    '오늘 할 일': '시간이 되면 "지금", 지나면 "시간 지남"으로 바뀌어요. 저온 물류는 도착·완료 시각과 정리한 박스 수를 적어 두면 평균을 알려 줘요. 보고 글에 넣으려면 설정 탭에서 "저온 물류"를 체크해요.',
     '동전': '교대할 때 남은 동전 묶음 수를 세어 넣어요. 숫자는 다음 근무에도 그대로 남아 있어서 바뀐 것만 고치면 돼요.',
     '문화상품권 재고': '남은 상품권 장수를 넣어요. 다음 근무에도 그대로 남아요.',
     '문화상품권 판매': '이번 근무에 판 장수만 넣어요. 새 근무 시작을 누르면 0으로 돌아가요.',
-    '담배 보루 판매': '담배 이름을 한 번 적으면 위에 버튼이 생겨요. 버튼을 누르면 1보루씩 늘고, 줄마다 −/+로 고칠 수 있어요. 0인 줄은 보고에 안 나가요.',
+    '담배 보루 판매': '"+ 한 줄 추가"로 담배를 적고 −/+로 보루 수를 세요. 한 번 적은 이름은 다음부터 자동완성돼요. 0인 줄은 보고에 안 나가요.',
     '종량제 봉투 판매': '판 봉투 수를 규격별로 넣어요. 규격은 설정 탭에서 바꿀 수 있어요.',
     '폐기물 스티커 판매': '판 스티커 수를 금액별로 넣어요. 금액은 설정 탭에서 바꿀 수 있어요.',
     '계좌이체': '받은 금액을 한 줄씩 넣어요. 메모는 선택이고, 두 건 이상이면 합계가 함께 나가요.',
@@ -1922,11 +1831,11 @@
     '특이사항': '점장님께 전할 말을 적어요. 보고 글 맨 아래에 들어가요.',
     '다음 근무자에게': '다음 사람에게 넘길 일을 적어요. 보고 글에는 안 들어가고, "이 내용만 복사"로 따로 보낼 수 있어요.',
     '지난 근무와 비교': '지난 기록과 동전·상품권 수를 비교해서 크게 달라진 곳을 알려 줘요.',
-    '보낼 글': '아래 "인수인계 보내기"를 누르면 인수인계 사진(10장씩) → 이 글 순서로 한 단계씩 보내요. 냉장 진열·폐기 사진은 사진 칸의 보내기 버튼으로 따로 보내요. 브라우저 규칙 때문에 묶음마다 한 번씩 눌러야 해요. 위에서 채운 내용으로 만들어진 카톡용 글이에요. 체크한 항목만 보고 글에 들어가요. 저온 물류는 기본으로 빠져 있어요. 체크박스 칸과 미리보기는 설정 탭에서 숨길 수 있어요. 아래 "카톡용으로 복사"를 누르면 복사되고 그날 기록이 달력에 저장돼요.',
+    '보낼 글': '위에서 채운 내용으로 만든 카톡용 글이에요. 아래 "글 복사"는 글만 복사하고, "인수인계 보내기"는 인수인계 사진(10장씩) → 이 글 순서로 한 단계씩 공유해요. 둘 다 그날 기록을 달력에 저장해요. 글에 넣을 항목은 설정 탭에서 골라요.',
     '업무 매뉴얼': '자주 헷갈리는 업무 순서를 적어 둬요. 설정 탭의 매장 설정 공유로 동료에게 넘길 수 있어요.',
     '소비기한 추가': '상품명과 소비기한을 넣으면 임박한 순서로 정리되고, 알림 시간에 확인할 상품을 알려 줘요.',
     '확인 알림 시간': '이 시간에 앱이 열려 있으면 확인할 상품을 알려 줘요. 앱이 닫혀 있으면 알림이 오지 않아요.',
-    '저온 물류 도착 시각': '날짜별 도착 시각 기록이에요. 쌓일수록 요일별 평균이 정확해져요.',
+    '저온 물류 도착 시각': '인수인계 탭 "오늘 할 일"에서 적은 도착 시각이 날짜별로 쌓여요. 쌓일수록 요일별 평균이 정확해져요.',
     '설정': '우리 매장에 없는 항목은 빼고, 필요한 항목은 직접 만들어요. 뺀 항목은 화면과 보고 글에서 모두 사라져요.',
     '매장 설정 공유': '매뉴얼과 항목 설정을 글로 복사해 동료에게 보내요. 이름·시급·기록은 들어가지 않아요.'
   };
@@ -1968,7 +1877,7 @@
   new MutationObserver(function () { if (!helpQ) { helpQ = true; requestAnimationFrame(addHelp); } }).observe(document.body, { childList: true, subtree: true });
   addHelp();
 
-  /* ---- 오프라인 캐시(PWA)와 새 버전 알림 ---- */
+  /* ==== 29. 오프라인 캐시(PWA)와 새 버전 알림 ==== */
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     const hadCtl = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js?v=' + APP_VERSION).then(function (reg) { reg.update(); }).catch(function () {});
@@ -1982,6 +1891,7 @@
     });
   }
 
+  /* ==== 30. 시작 ==== */
   document.getElementById('today').textContent = shiftDate().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
   build();
   initExpForm(); applyTabs(); expTick();
