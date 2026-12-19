@@ -9,7 +9,7 @@
 (function () {
   /* ==== 1. 상수와 기본값 ==== */
   const KEY = 'handover-v1';
-  const APP_VERSION = '2026.12.10-1';
+  const APP_VERSION = '2026.12.19-1';
   const COINS = [{ v: 500, n: 50 }, { v: 500, n: 40 }, { v: 100, n: 50 }, { v: 50, n: 50 }, { v: 10, n: 50 }];
   const GIFT = [{ v: 50000, t: '5만원권' }, { v: 10000, t: '1만원권' }, { v: 5000, t: '5천원권' }];
   const LISTS = [
@@ -1220,7 +1220,7 @@
     if (!box) return;
     const total = PH.filter(function (x) { return x.d === todayKey(); }).length;
     let h = '<div class="sh"><h2>사진</h2><span class="tot">' + (total ? total + '장' : '') + '</span></div>' +
-      '<p class="none">점장님께 보낼 사진을 종류별로 올려 두는 곳이에요. 올리면 자동으로 작게 줄여 저장해요.</p>';
+      '<p class="none">점장님께 보낼 사진을 종류별로 올려 두는 곳이에요. 올리면 자동으로 작게 줄여 저장해요. 한 번에 10장까지 보낼 수 있어서, 10장이 넘으면 10장씩 나눠 보내요. 칸 추가·빼기는 설정 탭에서 해요.</p>';
     photoKinds().forEach(function (K) {
       const today = phToday(K.k);
       h += '<div class="phkind"><h3>' + esc(K.t) + (today.length ? ' <span class="tot">' + today.length + '장</span>' : '') + '</h3>' +
@@ -1546,7 +1546,7 @@
     h += '<div class="mform"><input class="rowin" id="cuT" placeholder="새 항목 제목 (예: 택배 접수)" aria-label="새 항목 제목" autocomplete="off">' +
       '<input class="rowin" id="cuI" placeholder="세부 항목을 쉼표로 (예: 일반 택배, 반값 택배)" aria-label="세부 항목" autocomplete="off">' +
       '<div class="recbtns"><button type="button" class="reset" id="cuAdd">항목 만들기</button></div></div></div>';
-    h += '<div class="setgrp" id="phkSet"><h3>사진 칸과 같이 보낼 멘트</h3><p class="none">칸 이름과 멘트를 바꾸고, ↑↓로 보내는 순서를 정해요. 카톡은 사진과 글을 한 번에 받지 못해서, 멘트 → 사진 순서로 한 단계씩 보내요. "인수인계 보내기에 넣기"를 켠 칸은 아래 인수인계 보내기 버튼으로 보고 글과 함께 보내고, 끈 칸은 사진 칸에서 따로 보내요.</p>' +
+    h += '<div class="setgrp" id="phkSet"><h3>사진 칸 추가·빼기와 멘트</h3><p class="none">칸 이름과 멘트를 바꾸고, ↑↓로 보내는 순서를 정해요. 카톡은 사진과 글을 한 번에 받지 못해서, 멘트 → 사진 순서로 한 단계씩 보내요. "인수인계 보내기에 넣기"를 켠 칸은 아래 인수인계 보내기 버튼으로 보고 글과 함께 보내고, 끈 칸은 사진 칸에서 따로 보내요.</p>' +
       S.cfg.phk.map(function (K, i) {
         return '<div class="man phkrow"><div class="phkhd"><input class="rowin" data-pkt="' + i + '" value="' + esc(K.t) + '" aria-label="사진 칸 이름" autocomplete="off">' +
           '<button type="button" class="rm" data-pkmv="' + i + ':-1" aria-label="' + esc(K.t) + ' 위로"' + (i ? '' : ' disabled') + '>↑</button>' +
@@ -1563,11 +1563,11 @@
   }
   /* 설정 묶음을 접었다 펴는 카드로 바꿔요. 열어 둔 묶음은 다시 그려도 열린 채로 둬요. */
   const sgOpen = {};
-  const SG_ORDER = ['정기 근무 요일과 시간', '보고 글에 넣을 항목', '사진 칸과 같이 보낼 멘트', '보이는 항목', '종량제 봉투 규격', '폐기물 스티커 금액', '내가 만드는 항목'];
+  const SG_ORDER = ['정기 근무 요일과 시간', '보고 글에 넣을 항목', '사진 칸 추가·빼기와 멘트', '보이는 항목', '종량제 봉투 규격', '폐기물 스티커 금액', '내가 만드는 항목'];
   function sgSummary(t) {
     if (t === '정기 근무 요일과 시간') { const d = [1, 2, 3, 4, 5, 6, 0].filter(function (x) { return S.week[x]; }).map(function (x) { return DAYS[x]; }); return d.length ? d.join('·') + ' 근무' : '아직 없음'; }
     if (t === '보고 글에 넣을 항목') { const it = repItems(); return it.filter(function (x) { return rep(x[0]); }).length + '개 넣음 / ' + it.length + '개'; }
-    if (t === '사진 칸과 같이 보낼 멘트') return S.cfg.phk.map(function (K) { return K.t.replace(/\s*사진$/, ''); }).join(' → ');
+    if (t === '사진 칸 추가·빼기와 멘트') return S.cfg.phk.map(function (K) { return K.t.replace(/\s*사진$/, ''); }).join(' → ');
     if (t === '보이는 항목') { const off = SECTIONS.filter(function (x) { return !on(x[0]); }).length; return off ? off + '개 뺌' : '모두 보임'; }
     if (t === '종량제 봉투 규격') return S.cfg.bags.join(' · ') || '없음';
     if (t === '폐기물 스티커 금액') return S.cfg.stickers.length + '종류';
@@ -1826,8 +1826,8 @@
     '폐기물 스티커 판매': '판 스티커 수를 금액별로 넣어요. 금액은 설정 탭에서 바꿀 수 있어요.',
     '계좌이체': '받은 금액을 한 줄씩 넣어요. 메모는 선택이고, 두 건 이상이면 합계가 함께 나가요.',
     '부분환불': '환불한 금액을 넣어요. 내용은 선택이에요.',
-    '사진 칸과 같이 보낼 멘트': '사진 바로 앞에 따로 보내는 멘트예요. 카톡이 사진과 글을 한 번에 받지 못해서 한 단계씩 나눠 보내요.',
-    '사진': '칸별로 나눠 올려요. 칸 이름과 멘트는 설정 탭에서 바꿀 수 있어요. 보내기를 누르면 카톡 등으로 바로 공유돼요. 사진은 백업에 들어가지 않고 60일 뒤 지워져요.',
+    '사진 칸 추가·빼기와 멘트': '사진 바로 앞에 따로 보내는 멘트예요. 카톡이 사진과 글을 한 번에 받지 못해서 한 단계씩 나눠 보내요.',
+    '사진': '칸별로 나눠 올려요. 칸 추가·빼기, 이름과 멘트는 설정 탭의 "사진 칸 추가·빼기와 멘트"에서 바꿀 수 있어요. 브라우저가 한 번에 10장까지만 공유할 수 있어서 10장씩 나눠 보내요. 보내기를 누르면 카톡 등으로 바로 공유돼요. 사진은 백업에 들어가지 않고 60일 뒤 지워져요.',
     '특이사항': '점장님께 전할 말을 적어요. 보고 글 맨 아래에 들어가요.',
     '다음 근무자에게': '다음 사람에게 넘길 일을 적어요. 보고 글에는 안 들어가고, "이 내용만 복사"로 따로 보낼 수 있어요.',
     '지난 근무와 비교': '지난 기록과 동전·상품권 수를 비교해서 크게 달라진 곳을 알려 줘요.',
