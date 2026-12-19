@@ -60,7 +60,7 @@
 | 스타일 | CSS 변수(`:root`), `prefers-color-scheme` | 색·글꼴·모서리를 한 곳에서 관리, 라이트·다크 모드 대응 |
 | 기록 저장 | localStorage (`handover-v1` 키 하나) | 서버 없이 기기 안에 저장, 로그인 불필요 |
 | 사진 저장 | IndexedDB (축소 후 저장) | localStorage 용량 한도를 넘는 이미지 데이터 분리 |
-| 오프라인 | Service Worker, Web App Manifest | 매장 안 네트워크가 불안정해도 실행 가능 |
+| 홈 화면 앱(PWA) | Web App Manifest, Service Worker | 근무 중 브라우저에서 주소를 찾거나 즐겨찾기를 거치지 않고 홈 화면 아이콘으로 바로 실행. 파일 캐시로 네트워크 없이도 실행 |
 | 공유 | Web Share API, Clipboard API | 카톡으로 바로 전달, 미지원 환경은 복사로 대체 |
 | 글꼴 | 부산단디고딕(로컬 woff2), Jua(Google Fonts) | 본문 글꼴은 앱에 포함해 오프라인에서도 동일하게 표시, 제목 글꼴만 외부에서 로드 |
 | 배포 | GitHub Pages | 정적 파일만으로 운영 |
