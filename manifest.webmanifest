@@ -1,7 +1,7 @@
 {
   "name": "교대노트",
   "short_name": "교대노트",
-  "description": "편의점 근무 교대용 인수인계 글을 만들어 주는 앱",
+  "description": "편의점 교대 보고 글을 자동으로 만들어 주는 앱",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
